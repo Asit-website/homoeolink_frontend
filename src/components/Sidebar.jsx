@@ -155,7 +155,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                   <ListItemIcon sx={{ color: isActive ? 'white' : '#64748b', minWidth: 32 }}>
                     {React.cloneElement(item.icon, { sx: { fontSize: 18 } })}
                   </ListItemIcon>
-                  <ListItemText primary={item.text} primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+                  <ListItemText primary={item.text} sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
                 </ListItemButton>
               </ListItem>
             );
@@ -226,7 +226,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: activeTab === 'dashboard' ? 'white' : '#64748b', minWidth: 32 }}>
                 <DashboardIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Dashboard" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Dashboard" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           </ListItem>
 
@@ -238,7 +238,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: (activeTab === 'order_management' || activeTab === 'order_processing' || activeTab === 'tracking_orders') ? 'white' : '#64748b', minWidth: 32 }}>
                 <ReceiptLongIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Order Management" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Order Management" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
               {orderMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />}
             </ListItemButton>
 
@@ -255,7 +255,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                     sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
                   >
                     <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
-                    <ListItemText primary={sub.name} primaryTypographyProps={{ sx: { fontSize: '13px !important' }, fontWeight: activeTab === sub.id ? 700 : 500, noWrap: true }} />
+                    <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
                     {sub.showBadge && (
                       <Box sx={{
                         bgcolor: '#ef4444',
@@ -285,7 +285,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: activeTab === 'party_customer' ? 'white' : '#64748b', minWidth: 32 }}>
                 <PeopleIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Party / Customer" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Party / Customer" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           </ListItem>
 
@@ -297,7 +297,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: activeTab === 'products' ? 'white' : '#64748b', minWidth: 32 }}>
                 <LocalMallIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Products" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Products" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           </ListItem>
 
@@ -309,7 +309,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: (activeTab === 'reports' || activeTab.startsWith('reports_')) ? 'white' : '#64748b', minWidth: 32 }}>
                 <AssessmentIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Reports" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Reports" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
               {reportsMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />}
             </ListItemButton>
 
@@ -329,7 +329,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                     onClick={() => handleItemClick(sub.id)}
                     sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
                   >
-                    <ListItemText primary={sub.name} primaryTypographyProps={{ sx: { fontSize: '13px !important' }, fontWeight: 600 }} />
+                    <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
                   </ListItemButton>
                 ))}
 
@@ -347,7 +347,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                     onClick={() => handleItemClick(sub.id)}
                     sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
                   >
-                    <ListItemText primary={sub.name} primaryTypographyProps={{ sx: { fontSize: '13px !important' }, fontWeight: 600 }} />
+                    <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
                   </ListItemButton>
                 ))}
               </List>
@@ -362,7 +362,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: activeTab === 'user_management' ? 'white' : '#64748b', minWidth: 32 }}>
                 <SupervisorAccountIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="User Management" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="User Management" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           </ListItem>
 
@@ -374,7 +374,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
               <ListItemIcon sx={{ color: activeTab === 'settings' ? 'white' : '#64748b', minWidth: 32 }}>
                 <SettingsIcon sx={{ fontSize: 18 }} />
               </ListItemIcon>
-              <ListItemText primary="Settings" primaryTypographyProps={{ sx: { fontSize: '14px !important' }, fontWeight: 600, noWrap: true }} />
+              <ListItemText primary="Settings" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           </ListItem>
         </List>
@@ -402,7 +402,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                 '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,0.02)' }
               }}
             >
-              <ListItemText primary={sub.name} primaryTypographyProps={{ sx: { fontSize: '13px !important' }, fontWeight: 600 }} />
+              <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           ))}
         </List>
@@ -430,7 +430,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr' }) => {
                 '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,0.02)' }
               }}
             >
-              <ListItemText primary={sub.name} primaryTypographyProps={{ sx: { fontSize: '13px !important' }, fontWeight: 600 }} />
+              <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
             </ListItemButton>
           ))}
         </List>
