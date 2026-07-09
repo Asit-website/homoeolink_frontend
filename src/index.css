@@ -13,19 +13,7 @@ html, body, #root {
 * {
   box-sizing: border-box;
 }
-.css-o9rrf7-MuiTypography-root{
-  font-size: 14px !important;
-  color: #ffffffeb !important;
-}
-.css-o9rrf7-MuiTypography-root:hover{
-  color: white !important;
-}
-.css-zetp1l-MuiTypography-root{
-  color: #ffffffeb !important;
-}
-.css-spaw4i-MuiTypography-root{
-  color: #ffffffeb !important;
-}
+
 
 /* ─── Global Scrollbar — Main Content Areas ─── */
 ::-webkit-scrollbar {
@@ -129,5 +117,19 @@ html, body, #root {
     padding: 0 !important;
     margin: 0 !important;
   }
+}
+
+.css-o9rrf7-MuiTypography-root{
+  font-size: 14px !important;
+  color: #ffffffeb !important;
+}
+.css-o9rrf7-MuiTypography-root:hover{
+  color: white !important;
+}
+.css-zetp1l-MuiTypography-root{
+  color: #ffffffeb !important;
+}
+.css-spaw4i-MuiTypography-root{
+  color: #ffffffeb !important;
 }
 
