@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { API_BASE_URL } from '../config';
 import {
   Box,
   Typography,
@@ -16,7 +17,8 @@ import {
   Paper,
   Select,
   MenuItem,
-  TextField
+  TextField,
+  Autocomplete
 } from '@mui/material';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
@@ -28,9 +30,276 @@ import CloseIcon from '@mui/icons-material/Close';
 import DescriptionIcon from '@mui/icons-material/Description';
 import CustomNotification from '../components/CustomNotification';
 
-const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
-  const [attachedFile, setAttachedFile] = useState({ name: 'order_photo_28052025.jpg', size: '245 KB' });
+const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName, mrCode }) => {
+  const [attachedFiles, setAttachedFiles] = useState([]);
   const [notification, setNotification] = useState({ open: false, title: '', message: '', type: 'success', onClose: null });
+
+  const [bioProducts, setBioProducts] = useState([]);
+  const [dilutionProducts, setDilutionProducts] = useState([]);
+  const [tinctureProducts, setTinctureProducts] = useState([]);
+  const [patentProducts, setPatentProducts] = useState([]);
+
+  useEffect(() => {
+    const fetchMasterData = async () => {
+      try {
+        const [bioRes, dilRes, tinctRes, patRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/bios`),
+          fetch(`${API_BASE_URL}/api/dilutions`),
+          fetch(`${API_BASE_URL}/api/tinctures`),
+          fetch(`${API_BASE_URL}/api/patents`)
+        ]);
+        if (bioRes.ok) setBioProducts(await bioRes.json());
+        if (dilRes.ok) setDilutionProducts(await dilRes.json());
+        if (tinctRes.ok) setTinctureProducts(await tinctRes.json());
+        if (patRes.ok) setPatentProducts(await patRes.json());
+      } catch (err) {
+        console.error('Error fetching master lists in PlaceOrder:', err);
+      }
+    };
+    fetchMasterData();
+  }, []);
+
+  const activeBios = bioProducts.filter(p => p.status === 'Active' || !p.status);
+  const activeDilutions = dilutionProducts.filter(p => p.status === 'Active' || !p.status);
+  const activeTinctures = tinctureProducts.filter(p => p.status === 'Active' || !p.status);
+  const activePatents = patentProducts.filter(p => p.status === 'Active' || !p.status);
+
+  const mapBioPackSize = (size) => {
+    if (!size) return '';
+    const s = size.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (s.includes('25')) return '25gm';
+    if (s.includes('100')) return '100gm';
+    if (s.includes('450')) return '450gm';
+    if (s.includes('500')) return '500gm';
+    return '';
+  };
+
+  const mapDilutionPotency = (potency) => {
+    if (!potency) return '';
+    const p = potency.trim().toUpperCase();
+    const options = [
+      '3 CH', '6 CH', '12 CH', '30 CH', '200 CH', '1M', '10M', '50M', 'CM',
+      '2X', '3X', '6X', '12X', '2 BACK POTENCY', '4 BACK POTENCY',
+      '5 BACK POTENCY', '11 BACK POTENCY', '28 BACK POTENCY', '29 BACK POTENCY',
+      '199 BACK POTENCY', '999 BACK POTENCY', '9999 BACK POTENCY'
+    ];
+    const cleanP = p.replace(/\s+/g, '');
+    const matched = options.find(opt => opt.toUpperCase().replace(/\s+/g, '') === cleanP);
+    return matched || '';
+  };
+
+  const mapDilutionPackSize = (size) => {
+    if (!size) return '';
+    const s = size.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (s.includes('10ml') || s === '10ml') return '10ml';
+    if (s.includes('30ml') || s === '30ml') return '30ml';
+    if (s.includes('100ml') || s === '100ml') return '100ml';
+    if (s.includes('450ml') || s === '450ml') return '450ml';
+    if (s.includes('10')) return '10ml';
+    if (s.includes('30')) return '30ml';
+    if (s.includes('100')) return '100ml';
+    if (s.includes('450')) return '450ml';
+    return '';
+  };
+
+  const mapMtPackSize = (size) => {
+    if (!size) return '';
+    const s = size.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (s.includes('15')) return '15ml';
+    if (s.includes('30')) return '30ml';
+    if (s.includes('100')) return '100ml';
+    if (s.includes('450')) return '450ml';
+    return '';
+  };
+
+  const extractPackSizeFromName = (name) => {
+    if (!name) return '';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length < 2) return '';
+    
+    const lastPart = parts[parts.length - 1].toUpperCase();
+    const secondLastPart = parts[parts.length - 2].toUpperCase();
+    
+    if (['ML', 'GM', 'GMS'].includes(lastPart) && !isNaN(parseFloat(secondLastPart))) {
+      return (secondLastPart + lastPart.toLowerCase()).replace('gms', 'gm');
+    }
+    
+    const match = lastPart.match(/^(\d+(?:\.\d+)?)\s*(ML|GM|GMS|G)$/);
+    if (match) {
+      return (match[1] + match[2].toLowerCase()).replace('gms', 'gm').replace('g', 'gm');
+    }
+    
+    return '';
+  };
+
+  const mapPatentPackSize = (size) => {
+    if (!size) return '';
+    const s = size.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (s.includes('15ml') || s === '15ml') return '15ml';
+    if (s.includes('30ml') || s === '30ml') return '30ml';
+    if (s.includes('100ml') || s === '100ml') return '100ml';
+    if (s.includes('450ml') || s === '450ml') return '450ml';
+    if (s.includes('25gm') || s === '25gm') return '25gm';
+    if (s.includes('100gm') || s === '100gm') return '100gm';
+    if (s.includes('500gm') || s === '500gm') return '500gm';
+    
+    if (s.includes('15')) return '15ml';
+    if (s.includes('30')) return '30ml';
+    if (s.includes('100')) return '100ml';
+    if (s.includes('450')) return '450ml';
+    if (s.includes('25')) return '25gm';
+    if (s.includes('500')) return '500gm';
+    return size;
+  };
+  const getItemOptions = (category) => {
+    if (!category) return [];
+    let source = [];
+    if (category === 'Bio') source = activeBios;
+    else if (category === 'Dilution') source = activeDilutions;
+    else if (category === 'MT') source = activeTinctures;
+    else if (category === 'Patent') source = activePatents;
+    
+    return Array.from(new Set(source.map(p => p.name))).sort();
+  };
+
+  const getPotencyOptions = (category) => {
+    if (category === 'Bio') {
+      return [
+        '1X TABLET', '2X TABLET', '3X TABLET', '4X TABLET', '6X TABLET', '12X TABLET', '30X TABLET', '200X TABLET',
+        '1X TRITURATION', '2X TRITURATION', '3X TRITURATION', '4X TRITURATION', '6X TRITURATION', '12X TRITURATION', '30X TRITURATION', '200X TRITURATION'
+      ];
+    }
+    if (category === 'Dilution') {
+      return [
+        '3 CH', '6 CH', '12 CH', '30 CH', '200 CH', '1M', '10M', '50M', 'CM', '2X', '3X', '6X', '12X',
+        '2 BACK POTENCY', '4 BACK POTENCY', '5 BACK POTENCY', '11 BACK POTENCY', '28 BACK POTENCY', '29 BACK POTENCY',
+        '199 BACK POTENCY', '999 BACK POTENCY', '9999 BACK POTENCY'
+      ];
+    }
+    if (category === 'MT') {
+      return ['Q'];
+    }
+    return [];
+  };
+
+  const getPotencyValue = (row) => {
+    if (row.category === 'Bio') return row.bio || null;
+    if (row.category === 'Dilution') return row.dilution || null;
+    if (row.category === 'MT') return row.mt || null;
+    return null;
+  };
+
+  const handlePotencyChange = (rowId, category, newValue) => {
+    const val = newValue || '';
+    if (category === 'Bio') handleUpdateRowField(rowId, 'bio', val);
+    else if (category === 'Dilution') handleUpdateRowField(rowId, 'dilution', val);
+    else if (category === 'MT') handleUpdateRowField(rowId, 'mt', val);
+  };
+
+  const getPackingOptions = (row) => {
+    const category = row?.category;
+    const defaultSizes = (category === 'Bio' ? ['25gm', '100gm', '450gm', '500gm'] : 
+      category === 'Dilution' ? ['10ml', '30ml', '100ml', '450ml'] : 
+      category === 'MT' ? ['15ml', '30ml', '100ml', '450ml'] : 
+      ['15ml', '30ml', '100ml', '450ml', '25gm', '100gm', '500gm']);
+      
+    if (row?.packing && !defaultSizes.includes(row.packing)) {
+      return [row.packing, ...defaultSizes];
+    }
+    return defaultSizes;
+  };
+
+  const handleCategoryChange = (rowId, category) => {
+    setOrderRows(orderRows.map(row => {
+      if (row.id === rowId) {
+        return {
+          ...row,
+          category,
+          item: '',
+          bio: '',
+          dilution: '',
+          mt: category === 'MT' ? 'Q' : '',
+          packing: '',
+          quantity: 0
+        };
+      }
+      return row;
+    }));
+  };
+
+  const handleItemChange = (rowId, itemName) => {
+    setOrderRows(orderRows.map(row => {
+      if (row.id === rowId) {
+        let updatedRow = { ...row, item: itemName };
+        if (row.category === 'Bio') {
+          const match = activeBios.find(p => p.name === itemName);
+          if (match) {
+            updatedRow.bio = mapDilutionPotency(match.power);
+            const sizeFromName = extractPackSizeFromName(match.name);
+            updatedRow.packing = mapBioPackSize(sizeFromName || match.packSize);
+          }
+        } else if (row.category === 'Dilution') {
+          const match = activeDilutions.find(p => p.name === itemName);
+          if (match) {
+            updatedRow.dilution = mapDilutionPotency(match.potency);
+            const sizeFromName = extractPackSizeFromName(match.name);
+            updatedRow.packing = mapDilutionPackSize(sizeFromName || match.packSize);
+          }
+        } else if (row.category === 'MT') {
+          const match = activeTinctures.find(p => p.name === itemName);
+          if (match) {
+            updatedRow.mt = 'Q';
+            const sizeFromName = extractPackSizeFromName(match.name);
+            updatedRow.packing = mapMtPackSize(sizeFromName || match.packSize);
+          }
+        } else if (row.category === 'Patent') {
+          const match = activePatents.find(p => p.name === itemName);
+          if (match) {
+            const sizeFromName = extractPackSizeFromName(match.name);
+            updatedRow.packing = mapPatentPackSize(sizeFromName || match.packSize);
+          }
+        }
+        return updatedRow;
+      }
+      return row;
+    }));
+  };
+
+  const validateOrder = () => {
+    if (attachedFiles.length > 0) {
+      return true;
+    }
+    let hasAnyRow = false;
+    for (const row of orderRows) {
+      if (!row.category && !row.item && row.quantity <= 0) continue;
+      hasAnyRow = true;
+      if (!row.category) { setNotification({ open: true, title: 'Validation Error', message: 'Please select a category for each row.', type: 'error' }); return false; }
+      if (!row.item) { setNotification({ open: true, title: 'Validation Error', message: 'Please select an item for each row.', type: 'error' }); return false; }
+      if (!row.packing) { setNotification({ open: true, title: 'Validation Error', message: 'Please select a packing size for each row.', type: 'error' }); return false; }
+      if (row.quantity <= 0) { setNotification({ open: true, title: 'Validation Error', message: 'Please enter a quantity greater than zero for each row.', type: 'error' }); return false; }
+      if (row.category === 'Bio' && !row.bio) { setNotification({ open: true, title: 'Validation Error', message: 'Please select Power for Bio items.', type: 'error' }); return false; }
+      if (row.category === 'Dilution' && !row.dilution) { setNotification({ open: true, title: 'Validation Error', message: 'Please select Potency for Dilution items.', type: 'error' }); return false; }
+      if (row.category === 'MT' && !row.mt) { setNotification({ open: true, title: 'Validation Error', message: 'Please select MT value for Mother Tincture items.', type: 'error' }); return false; }
+    }
+    if (!hasAnyRow) {
+      setNotification({ open: true, title: 'Validation Error', message: 'Please add at least one item with a quantity greater than zero.', type: 'error' });
+      return false;
+    }
+    return true;
+  };
+
+  const getPotencyHeaderLabel = () => {
+    const categories = Array.from(new Set(
+      orderRows
+        .map(r => r.category)
+        .filter(cat => cat && cat !== 'Patent')
+    ));
+    if (categories.length === 0) return 'Potency / Power';
+    return categories.map(cat => cat === 'Bio' ? 'Power' : (cat === 'Dilution' ? 'Potency' : 'MT')).join(' / ');
+  };
+
+  // Returns true if at least one row has a potency-relevant category (Bio/Dilution/MT)
+  const showPotencyColumn = () => orderRows.some(r => r.category === 'Bio' || r.category === 'Dilution' || r.category === 'MT');
 
   const handleCloseNotification = () => {
     setNotification(prev => ({ ...prev, open: false }));
@@ -39,13 +308,9 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
     }
   };
   
-  // Dynamic rows: Initialize with 5 rows
+  // Dynamic rows: Initialize with 1 row
   const [orderRows, setOrderRows] = useState([
-    { id: 1, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 },
-    { id: 2, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 },
-    { id: 3, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 },
-    { id: 4, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 },
-    { id: 5, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 },
+    { id: 1, item: '', category: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0, remarks: '' },
   ]);
   const [remarks, setRemarks] = useState('');
   
@@ -55,7 +320,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
   // Form helper actions
   const handleAddRow = () => {
     const newId = orderRows.length > 0 ? Math.max(...orderRows.map(r => r.id)) + 1 : 1;
-    setOrderRows([...orderRows, { id: newId, item: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0 }]);
+    setOrderRows([...orderRows, { id: newId, item: '', category: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0, remarks: '' }]);
   };
 
   const handleDeleteRow = (id) => {
@@ -71,13 +336,149 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
     }));
   };
 
+  const showCol = (category, col) => {
+    if (!category) return true;
+    if (category === 'Bio') return col === 'bio';
+    if (category === 'Dilution') return col === 'dilution';
+    if (category === 'MT') return col === 'mt';
+    return false;
+  };
+
   const handleFileAttach = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    
+    // Limit to max 10 images total
+    const remaining = 10 - attachedFiles.length;
+    const toProcess = files.slice(0, remaining);
+
+    toProcess.forEach(file => {
       const fileSizeKB = Math.round(file.size / 1024);
-      setAttachedFile({
-        name: file.name,
-        size: fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
+      const isImg = file.type.startsWith('image/');
+
+      if (isImg) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const img = new Image();
+          img.src = event.target.result;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const MAX_WIDTH = 1024;
+            const MAX_HEIGHT = 1024;
+            let width = img.width;
+            let height = img.height;
+            if (width > height) {
+              if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
+            } else {
+              if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.6);
+            const stringLength = compressedBase64.length - 'data:image/jpeg;base64,'.length;
+            const sizeInBytes = 4 * Math.ceil(stringLength / 3) * 0.5624896;
+            const compressedSizeKB = Math.round(sizeInBytes / 1024);
+            setAttachedFiles(prev => [...prev, {
+              id: Date.now() + Math.random(),
+              name: file.name,
+              size: `${compressedSizeKB} KB`,
+              preview: URL.createObjectURL(file),
+              base64: compressedBase64
+            }]);
+          };
+        };
+        reader.readAsDataURL(file);
+      } else {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setAttachedFiles(prev => [...prev, {
+            id: Date.now() + Math.random(),
+            name: file.name,
+            size: fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`,
+            preview: null,
+            base64: reader.result
+          }]);
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+    // Reset input so same file can be selected again
+    e.target.value = '';
+  };
+
+  const handleRemoveFile = (id) => {
+    setAttachedFiles(prev => {
+      const removed = prev.find(f => f.id === id);
+      if (removed?.preview) URL.revokeObjectURL(removed.preview);
+      return prev.filter(f => f.id !== id);
+    });
+  };
+
+  const submitOrderToBackend = async (targetStatus, successTitle, successMsg, notificationType) => {
+    if (!validateOrder()) {
+      return;
+    }
+
+    try {
+      const filteredItems = orderRows
+        .filter(row => row.category && row.item && row.quantity > 0)
+        .map((row, idx) => ({
+          sno: idx + 1,
+          category: row.category,
+          name: row.item,
+          remarks: row.remarks,
+          bio: row.bio || '-',
+          dilution: row.dilution || '-',
+          mt: row.mt || '-',
+          packing: row.packing,
+          qty: row.quantity
+        }));
+
+      const payload = {
+        partyId: partyDetails?.id || 1,
+        partyName: partyDetails?.name || 'SELECT A PARTY',
+        partyCode: partyDetails?.code || 'N/A',
+        mrName: mrName || 'Asit Mandal',
+        mrCode: mrCode || 'MR1258',
+        remarks: remarks || '',
+        photoUrl: attachedFiles.length > 0 ? attachedFiles[0].base64 : '',
+        photos: attachedFiles.map(f => f.base64),
+        status: targetStatus,
+        items: filteredItems
+      };
+
+      const response = await fetch(`${API_BASE_URL}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        setNotification({
+          open: true,
+          title: successTitle,
+          message: successMsg,
+          type: notificationType,
+          onClose: () => setActiveTab(backTab)
+        });
+      } else {
+        const errorData = await response.json();
+        setNotification({
+          open: true,
+          title: 'Error',
+          message: errorData.message || 'Failed to submit order.',
+          type: 'error'
+        });
+      }
+    } catch (error) {
+      console.error('Error submitting order to backend:', error);
+      setNotification({
+        open: true,
+        title: 'Network Error',
+        message: 'Could not connect to server. Please try again.',
+        type: 'error'
       });
     }
   };
@@ -238,12 +639,13 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
               </Box>
             </Box>
 
-            {/* Hidden Native File Input */}
+            {/* Hidden Native File Input - multiple */}
             <input 
               type="file" 
               ref={fileInputRef} 
               style={{ display: 'none' }} 
               accept="image/*,application/pdf"
+              multiple
               onChange={handleFileAttach}
             />
 
@@ -258,50 +660,102 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
             />
           </Grid>
 
-          {/* Attached File display box */}
-          {attachedFile && (
-            <Grid item xs={12} md={5}>
-              <Box sx={{
-                width: '100%',
-                border: '1px solid #e2e8f0',
-                borderRadius: 3.5,
-                p: 2.2,
-                bgcolor: '#ffffff',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                height: '100%'
-              }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.8 }}>
-                  <Box sx={{ bgcolor: 'rgba(211, 47, 47, 0.08)', p: 1.2, borderRadius: 2, color: '#d32f2f' }}>
-                    <DescriptionIcon sx={{ fontSize: 26 }} />
-                  </Box>
-                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          {/* Attached Files display box on the right side */}
+          <Grid item xs={12} md={5}>
+            <Box sx={{
+              width: '100%',
+              border: '1px solid #e2e8f0',
+              borderRadius: 3.5,
+              p: 2.2,
+              bgcolor: '#ffffff',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              height: '100%',
+              minHeight: '160px'
+            }}>
+              {attachedFiles.length === 0 ? (
+                <Box sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center', 
+                  flexGrow: 1, 
+                  color: '#94a3b8',
+                  py: 2
+                }}>
+                  <DescriptionIcon sx={{ fontSize: 32, mb: 1, opacity: 0.5 }} />
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', fontSize: '0.65rem' }}>
+                    Attached Files (Optional)
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', mt: 0.5, fontSize: '0.68rem', textAlign: 'center' }}>
+                    No files attached yet. You can upload up to 10 photos/PDFs.
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, borderBottom: '1px solid #f1f5f9', pb: 1 }}>
                     <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 700, fontSize: '0.65rem', textTransform: 'uppercase' }}>
-                      Attached File (Optional)
+                      Attached Files
                     </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', mt: 0.2 }}>
-                      {attachedFile.name}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 0.2 }}>
-                      {attachedFile.size}
-                    </Typography>
+                    <Box sx={{ bgcolor: '#d32f2f', color: 'white', borderRadius: '50%', width: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 800 }}>
+                      {attachedFiles.length}
+                    </Box>
                   </Box>
                   
-                  <IconButton 
-                    onClick={() => setAttachedFile(null)}
-                    sx={{ color: '#94a3b8', '&:hover': { color: '#ef4444' } }}
-                  >
-                    <CloseIcon sx={{ fontSize: 20 }} />
-                  </IconButton>
+                  {/* Scrollable list/grid of files */}
+                  <Box sx={{ 
+                    display: 'flex', 
+                    flexWrap: 'wrap', 
+                    gap: 1.5, 
+                    maxHeight: '140px', 
+                    overflowY: 'auto', 
+                    pr: 0.5,
+                    '&::-webkit-scrollbar': { width: '4px' },
+                    '&::-webkit-scrollbar-thumb': { bgcolor: '#cbd5e1', borderRadius: '4px' }
+                  }}>
+                    {attachedFiles.map((file, idx) => (
+                      <Box key={file.id} sx={{ position: 'relative', width: 64, height: 64, borderRadius: 2, flexShrink: 0 }}>
+                        <Box sx={{ width: 64, height: 64, borderRadius: 2, overflow: 'hidden', border: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          {file.preview ? (
+                            <img src={file.preview} alt={`Photo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <DescriptionIcon sx={{ fontSize: 24, color: '#d32f2f' }} />
+                          )}
+                        </Box>
+                        {/* Remove button */}
+                        <IconButton
+                          onClick={() => handleRemoveFile(file.id)}
+                          size="small"
+                          sx={{ 
+                            position: 'absolute', 
+                            top: -6, 
+                            right: -6, 
+                            bgcolor: '#ef4444', 
+                            color: 'white', 
+                            width: 16, 
+                            height: 16, 
+                            '&:hover': { bgcolor: '#b91c1c' }, 
+                            zIndex: 1 
+                          }}
+                        >
+                          <CloseIcon sx={{ fontSize: 10 }} />
+                        </IconButton>
+                        {/* Index badge */}
+                        <Box sx={{ position: 'absolute', bottom: -4, left: '50%', transform: 'translateX(-50%)', bgcolor: '#1e293b', color: 'white', borderRadius: 0.5, px: 0.5, fontSize: '0.55rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          #{idx + 1}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
                 </Box>
+              )}
 
-                <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.68rem', mt: 1.5, display: 'block', borderTop: '1px solid #f1f5f9', pt: 1 }}>
-                  Allowed: JPG, PNG, PDF | Max size: 5MB
-                </Typography>
-              </Box>
-            </Grid>
-          )}
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.68rem', mt: 1.5, display: 'block', borderTop: '1px solid #f1f5f9', pt: 1 }}>
+                Allowed: JPG, PNG, PDF | Max: 10 files
+              </Typography>
+            </Box>
+          </Grid>
 
         </Grid>
       </Box>
@@ -318,12 +772,14 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
             <TableHead sx={{ bgcolor: '#fff5f5' }}>
               <TableRow>
                 <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '70px', py: 1.8 }}>Sl. No.</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '280px', py: 1.8 }}>Item</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '120px', py: 1.8 }}>Bio</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '140px', py: 1.8 }}>Dilution</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '110px', py: 1.8 }}>MT</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '130px', py: 1.8 }}>Packing Size</TableCell>
-                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '110px', py: 1.8 }}>Quantity</TableCell>
+                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '130px', py: 1.8 }}>Category <span style={{color:'#d32f2f'}}>*</span></TableCell>
+                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '280px', py: 1.8 }}>Item <span style={{color:'#d32f2f'}}>*</span></TableCell>
+                {showPotencyColumn() && (
+                  <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '160px', py: 1.8 }}>{getPotencyHeaderLabel()} <span style={{color:'#d32f2f'}}>*</span></TableCell>
+                )}
+                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '130px', py: 1.8 }}>Packing Size <span style={{color:'#d32f2f'}}>*</span></TableCell>
+                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '110px', py: 1.8 }}>Quantity <span style={{color:'#d32f2f'}}>*</span></TableCell>
+                <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '180px', py: 1.8 }}>Remarks</TableCell>
                 <TableCell sx={{ fontWeight: 800, color: '#b71c1c', fontSize: '0.8rem', width: '60px', py: 1.8, textAlign: 'center' }}>Action</TableCell>
               </TableRow>
             </TableHead>
@@ -336,86 +792,113 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
                     {index + 1}
                   </TableCell>
 
+                  {/* Category Dropdown */}
+                  <TableCell sx={{ py: 1.5 }}>
+                    <Select
+                      value={row.category}
+                      onChange={(e) => handleCategoryChange(row.id, e.target.value)}
+                      displayEmpty
+                      fullWidth
+                      size="small"
+                      sx={{ borderRadius: 2, fontSize: '0.85rem' }}
+                    >
+                      <MenuItem value="">Select</MenuItem>
+                      <MenuItem value="Bio">Bio</MenuItem>
+                      <MenuItem value="Dilution">Dilution</MenuItem>
+                      <MenuItem value="MT">MT</MenuItem>
+                      <MenuItem value="Patent">Patent</MenuItem>
+                    </Select>
+                  </TableCell>
+ 
                   {/* Item Dropdown */}
                   <TableCell sx={{ py: 1.5 }}>
-                    <Select
-                      value={row.item}
-                      onChange={(e) => handleUpdateRowField(row.id, 'item', e.target.value)}
-                      displayEmpty
-                      fullWidth
+                    <Autocomplete
                       size="small"
-                      sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                    >
-                      <MenuItem value="">Select Item</MenuItem>
-                      <MenuItem value="Arnica Montana">Arnica Montana</MenuItem>
-                      <MenuItem value="Aconitum Napellus">Aconitum Napellus</MenuItem>
-                      <MenuItem value="Belladonna">Belladonna</MenuItem>
-                      <MenuItem value="Bryonia Alba">Bryonia Alba</MenuItem>
-                      <MenuItem value="Nux Vomica">Nux Vomica</MenuItem>
-                      <MenuItem value="Pulsatilla">Pulsatilla</MenuItem>
-                    </Select>
-                  </TableCell>
-
-                  {/* Bio Dropdown */}
-                  <TableCell sx={{ py: 1.5 }}>
-                    <Select
-                      value={row.bio}
-                      onChange={(e) => handleUpdateRowField(row.id, 'bio', e.target.value)}
-                      displayEmpty
+                      options={getItemOptions(row.category)}
+                      value={row.item || null}
+                      onChange={(event, newValue) => {
+                        handleItemChange(row.id, newValue || '');
+                      }}
+                      disabled={!row.category}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          placeholder={row.category ? "Search Item..." : "Select Category First"}
+                          size="small"
+                          sx={{ 
+                            '& .MuiOutlinedInput-root': { 
+                              borderRadius: 2, 
+                              fontSize: '0.85rem' 
+                            } 
+                          }}
+                        />
+                      )}
                       fullWidth
-                      size="small"
-                      sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                    >
-                      <MenuItem value="">Select</MenuItem>
-                      <MenuItem value="Bio 1">Bio 1</MenuItem>
-                      <MenuItem value="Bio 2">Bio 2</MenuItem>
-                    </Select>
-                  </TableCell>
-
-                  {/* Dilution input */}
-                  <TableCell sx={{ py: 1.5 }}>
-                    <TextField
-                      value={row.dilution}
-                      onChange={(e) => handleUpdateRowField(row.id, 'dilution', e.target.value)}
-                      placeholder="e.g. 30C"
-                      size="small"
-                      fullWidth
-                      inputProps={{ style: { fontSize: '0.85rem', padding: '8px 10px' } }}
-                      sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
                     />
                   </TableCell>
-
-                  {/* MT Dropdown */}
-                  <TableCell sx={{ py: 1.5 }}>
-                    <Select
-                      value={row.mt}
-                      onChange={(e) => handleUpdateRowField(row.id, 'mt', e.target.value)}
-                      displayEmpty
-                      fullWidth
-                      size="small"
-                      sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                    >
-                      <MenuItem value="">Select</MenuItem>
-                      <MenuItem value="Q">Q</MenuItem>
-                      <MenuItem value="Other">Other</MenuItem>
-                    </Select>
-                  </TableCell>
-
+ 
+                   {/* Potency / Power Dropdown */}
+                  {showPotencyColumn() && <TableCell sx={{ py: 1.5 }}>
+                    {row.category === 'Patent' ? (
+                      <Box sx={{ color: '#94a3b8', fontSize: '0.85rem', fontWeight: 600, textAlign: 'center' }}>—</Box>
+                    ) : (
+                      <Autocomplete
+                        size="small"
+                        options={getPotencyOptions(row.category)}
+                        value={getPotencyValue(row)}
+                        onChange={(event, newValue) => {
+                          handlePotencyChange(row.id, row.category, newValue);
+                        }}
+                        disabled={!row.category}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            placeholder={row.category ? "Select/Search Potency" : "Select Category"}
+                            size="small"
+                            sx={{ 
+                              '& .MuiOutlinedInput-root': { 
+                                borderRadius: 2, 
+                                fontSize: '0.85rem' 
+                              } 
+                            }}
+                          />
+                        )}
+                        fullWidth
+                      />
+                    )}
+                  </TableCell>}
+ 
                   {/* Packing Size Dropdown */}
                   <TableCell sx={{ py: 1.5 }}>
-                    <Select
-                      value={row.packing}
-                      onChange={(e) => handleUpdateRowField(row.id, 'packing', e.target.value)}
-                      displayEmpty
-                      fullWidth
+                    <Autocomplete
                       size="small"
-                      sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                    >
-                      <MenuItem value="">Select Size</MenuItem>
-                      <MenuItem value="30ml">30 ml</MenuItem>
-                      <MenuItem value="100ml">100 ml</MenuItem>
-                      <MenuItem value="450ml">450 ml</MenuItem>
-                    </Select>
+                      options={getPackingOptions(row)}
+                      getOptionLabel={(option) => {
+                        if (!option) return '';
+                        if (option.endsWith('gm')) return `${option.slice(0, -2)} gm`;
+                        if (option.endsWith('ml')) return `${option.slice(0, -2)} ml`;
+                        return option;
+                      }}
+                      value={row.packing || null}
+                      onChange={(event, newValue) => {
+                        handleUpdateRowField(row.id, 'packing', newValue || '');
+                      }}
+                      disabled={!row.category}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          placeholder={row.category ? "Select Size" : "Select Category"}
+                          size="small"
+                          sx={{ 
+                            '& .MuiOutlinedInput-root': { 
+                              borderRadius: 2, 
+                              fontSize: '0.85rem' 
+                            } 
+                          }}
+                        />
+                      )}
+                      fullWidth
+                    />
                   </TableCell>
 
                   {/* Quantity Counter */}
@@ -427,6 +910,19 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
                       size="small"
                       fullWidth
                       inputProps={{ min: 0, style: { fontSize: '0.85rem', textAlign: 'center', padding: '8px 5px' } }}
+                      sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+                    />
+                  </TableCell>
+
+                  {/* Remarks */}
+                  <TableCell sx={{ py: 1.5 }}>
+                    <TextField
+                      value={row.remarks}
+                      onChange={(e) => handleUpdateRowField(row.id, 'remarks', e.target.value)}
+                      placeholder="Remarks"
+                      size="small"
+                      fullWidth
+                      inputProps={{ style: { fontSize: '0.85rem', padding: '8px 10px' } }}
                       sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
                     />
                   </TableCell>
@@ -483,104 +979,125 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
                 {/* Item Select */}
                 <Grid item xs={12}>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Item
+                    Item <span style={{color:'#d32f2f'}}>*</span>
                   </Typography>
-                  <Select
-                    value={row.item}
-                    onChange={(e) => handleUpdateRowField(row.id, 'item', e.target.value)}
-                    displayEmpty
-                    fullWidth
+                  <Autocomplete
                     size="small"
-                    sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                  >
-                    <MenuItem value="">Select Item</MenuItem>
-                    <MenuItem value="Arnica Montana">Arnica Montana</MenuItem>
-                    <MenuItem value="Aconitum Napellus">Aconitum Napellus</MenuItem>
-                    <MenuItem value="Belladonna">Belladonna</MenuItem>
-                    <MenuItem value="Bryonia Alba">Bryonia Alba</MenuItem>
-                    <MenuItem value="Nux Vomica">Nux Vomica</MenuItem>
-                    <MenuItem value="Pulsatilla">Pulsatilla</MenuItem>
-                  </Select>
-                </Grid>
-
-                {/* Bio Select */}
-                <Grid item xs={6}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Bio
-                  </Typography>
-                  <Select
-                    value={row.bio}
-                    onChange={(e) => handleUpdateRowField(row.id, 'bio', e.target.value)}
-                    displayEmpty
+                    options={getItemOptions(row.category)}
+                    value={row.item || null}
+                    onChange={(event, newValue) => {
+                      handleItemChange(row.id, newValue || '');
+                    }}
+                    disabled={!row.category}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        placeholder={row.category ? "Search Item..." : "Select Category First"}
+                        size="small"
+                        sx={{ 
+                          '& .MuiOutlinedInput-root': { 
+                            borderRadius: 2, 
+                            fontSize: '0.85rem' 
+                          } 
+                        }}
+                      />
+                    )}
                     fullWidth
-                    size="small"
-                    sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-                    <MenuItem value="Bio 1">Bio 1</MenuItem>
-                    <MenuItem value="Bio 2">Bio 2</MenuItem>
-                  </Select>
-                </Grid>
-
-                {/* Dilution input */}
-                <Grid item xs={6}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Dilution
-                  </Typography>
-                  <TextField
-                    value={row.dilution}
-                    onChange={(e) => handleUpdateRowField(row.id, 'dilution', e.target.value)}
-                    placeholder="e.g. 30C"
-                    size="small"
-                    fullWidth
-                    inputProps={{ style: { fontSize: '0.85rem', padding: '8.5px 10px' } }}
-                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
                   />
                 </Grid>
 
-                {/* MT Select */}
-                <Grid item xs={6}>
+                {/* Category Select */}
+                <Grid item xs={12}>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    MT
+                    Category <span style={{color:'#d32f2f'}}>*</span>
                   </Typography>
                   <Select
-                    value={row.mt}
-                    onChange={(e) => handleUpdateRowField(row.id, 'mt', e.target.value)}
+                    value={row.category}
+                    onChange={(e) => handleCategoryChange(row.id, e.target.value)}
                     displayEmpty
                     fullWidth
                     size="small"
                     sx={{ borderRadius: 2, fontSize: '0.85rem' }}
                   >
                     <MenuItem value="">Select</MenuItem>
-                    <MenuItem value="Q">Q</MenuItem>
-                    <MenuItem value="Other">Other</MenuItem>
+                    <MenuItem value="Bio">Bio</MenuItem>
+                    <MenuItem value="Dilution">Dilution</MenuItem>
+                    <MenuItem value="MT">MT</MenuItem>
+                    <MenuItem value="Patent">Patent</MenuItem>
                   </Select>
                 </Grid>
 
+                {/* Potency / Power Select */}
+                {row.category !== 'Patent' && row.category && (
+                  <Grid item xs={6}>
+                    <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                      {row.category === 'Bio' ? 'Power' : 'Potency'} <span style={{color:'#d32f2f'}}>*</span>
+                    </Typography>
+                    <Autocomplete
+                      size="small"
+                      options={getPotencyOptions(row.category)}
+                      value={getPotencyValue(row)}
+                      onChange={(event, newValue) => {
+                        handlePotencyChange(row.id, row.category, newValue);
+                      }}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          placeholder="Select Potency"
+                          size="small"
+                          sx={{ 
+                            '& .MuiOutlinedInput-root': { 
+                              borderRadius: 2, 
+                              fontSize: '0.85rem' 
+                            } 
+                          }}
+                        />
+                      )}
+                      fullWidth
+                    />
+                  </Grid>
+                )}
+
                 {/* Packing Size Select */}
-                <Grid item xs={6}>
+                <Grid item xs={row.category !== 'Patent' && row.category ? 6 : 12}>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Packing Size
+                    Packing Size <span style={{color:'#d32f2f'}}>*</span>
                   </Typography>
-                  <Select
-                    value={row.packing}
-                    onChange={(e) => handleUpdateRowField(row.id, 'packing', e.target.value)}
-                    displayEmpty
-                    fullWidth
+                  <Autocomplete
                     size="small"
-                    sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                  >
-                    <MenuItem value="">Select Size</MenuItem>
-                    <MenuItem value="30ml">30 ml</MenuItem>
-                    <MenuItem value="100ml">100 ml</MenuItem>
-                    <MenuItem value="450ml">450 ml</MenuItem>
-                  </Select>
+                    options={getPackingOptions(row)}
+                    getOptionLabel={(option) => {
+                      if (!option) return '';
+                      if (option.endsWith('gm')) return `${option.slice(0, -2)} gm`;
+                      if (option.endsWith('ml')) return `${option.slice(0, -2)} ml`;
+                      return option;
+                    }}
+                    value={row.packing || null}
+                    onChange={(event, newValue) => {
+                      handleUpdateRowField(row.id, 'packing', newValue || '');
+                    }}
+                    disabled={!row.category}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        placeholder={row.category ? "Select Size" : "Select Category"}
+                        size="small"
+                        sx={{ 
+                          '& .MuiOutlinedInput-root': { 
+                            borderRadius: 2, 
+                            fontSize: '0.85rem' 
+                          } 
+                        }}
+                      />
+                    )}
+                    fullWidth
+                  />
                 </Grid>
 
                 {/* Quantity counter */}
                 <Grid item xs={12}>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Quantity
+                    Quantity <span style={{color:'#d32f2f'}}>*</span>
                   </Typography>
                   <TextField
                     type="number"
@@ -589,6 +1106,22 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
                     size="small"
                     fullWidth
                     inputProps={{ min: 0, style: { fontSize: '0.85rem', textAlign: 'center', padding: '8.5px 5px' } }}
+                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+                  />
+                </Grid>
+
+                {/* Remarks */}
+                <Grid item xs={12}>
+                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                    Remarks
+                  </Typography>
+                  <TextField
+                    value={row.remarks}
+                    onChange={(e) => handleUpdateRowField(row.id, 'remarks', e.target.value)}
+                    placeholder="Remarks"
+                    size="small"
+                    fullWidth
+                    inputProps={{ style: { fontSize: '0.85rem', padding: '8.5px 10px' } }}
                     sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
                   />
                 </Grid>
@@ -681,15 +1214,12 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
 
         <Button
           variant="outlined"
-          onClick={() => {
-            setNotification({
-              open: true,
-              title: 'Draft Saved',
-              message: 'Your order has been saved successfully as a draft and is ready for further modifications.',
-              type: 'warning',
-              onClose: () => setActiveTab(backTab)
-            });
-          }}
+          onClick={() => submitOrderToBackend(
+            'pending', 
+            'Draft Saved', 
+            'Your order has been saved successfully as a draft and is ready for further modifications.', 
+            'warning'
+          )}
           startIcon={<SaveIcon />}
           sx={{
             color: '#d32f2f',
@@ -710,15 +1240,12 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list' }) => {
 
         <Button
           variant="contained"
-          onClick={() => {
-            setNotification({
-              open: true,
-              title: 'Order Submitted!',
-              message: 'Congratulations! Your Order has been successfully submitted to Dr. S.C. Deb Homoeo Research Laboratory.',
-              type: 'success',
-              onClose: () => setActiveTab(backTab)
-            });
-          }}
+          onClick={() => submitOrderToBackend(
+            'pending', 
+            'Order Submitted!', 
+            'Congratulations! Your Order has been successfully submitted to Dr. S.C. Deb Homoeo Research Laboratory.', 
+            'success'
+          )}
           startIcon={<SendIcon />}
           sx={{
             bgcolor: '#d32f2f',

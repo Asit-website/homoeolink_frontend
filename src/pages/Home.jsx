@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from '../config';
 import drScdLogoImg from '../assets/dr.scdebs-logo.png';
 import {
   Box,
@@ -102,9 +103,18 @@ const AdminIcon = () => (
   </svg>
 );
 
+const DigitalUserIcon = () => (
+  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+    <line x1="12" y1="18" x2="12.01" y2="18" />
+    <path d="M9 7h6" />
+    <path d="M9 11h6" />
+  </svg>
+);
+
 function Home({ onLoginSuccess }) {
   const [currentDateTime, setCurrentDateTime] = useState(new Date());
-  const [loginPortal, setLoginPortal] = useState(null); // 'mr', 'order', 'payment', 'deo'
+  const [loginPortal, setLoginPortal] = useState(null); // 'mr', 'order', 'payment', 'deo', 'digital'
   const [showPassword, setShowPassword] = useState(false);
   const [credentials, setCredentials] = useState({ username: '', password: '' });
   const [errors, setErrors] = useState({ username: '', password: '' });
@@ -141,7 +151,7 @@ function Home({ onLoginSuccess }) {
     setErrors({ username: '', password: '' });
   };
 
-  const handleLoginSubmit = () => {
+  const handleLoginSubmit = async () => {
     const newErrors = { username: '', password: '' };
     let isValid = true;
 
@@ -158,10 +168,40 @@ function Home({ onLoginSuccess }) {
     setErrors(newErrors);
 
     if (isValid) {
-      if (onLoginSuccess) {
-        onLoginSuccess(loginPortal, credentials.username);
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            username: credentials.username,
+            password: credentials.password,
+            portalType: loginPortal
+          })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          const isPasswordError = data.message && data.message.toLowerCase().includes('password');
+          setErrors({
+            username: !isPasswordError ? (data.message || 'Login failed') : '',
+            password: isPasswordError ? (data.message || 'Login failed') : ''
+          });
+          return;
+        }
+
+        if (onLoginSuccess) {
+          onLoginSuccess(data.user.role, data.user.id, data.user.name, data.user.paymentManagementAccess, data.user.dbId, data.user.photoUrl, data.user.orderManagementAccess);
+        }
+        handleCloseLogin();
+      } catch (err) {
+        setErrors({
+          username: 'Cannot connect to backend server. Make sure it is running.',
+          password: ''
+        });
       }
-      handleCloseLogin();
     }
   };
 
@@ -183,9 +223,14 @@ function Home({ onLoginSuccess }) {
       placeholder: 'Accountant ID'
     },
     deo: {
-      title: 'DEO Admin Login',
+      title: 'Admin Login',
       color: '#4a148c',
       placeholder: 'Admin ID'
+    },
+    digital: {
+      title: 'Digital User Login',
+      color: '#e65100',
+      placeholder: 'User ID'
     }
   };
 
@@ -564,7 +609,7 @@ function Home({ onLoginSuccess }) {
               </Card>
             </Box>
 
-            {/* Card 4: DEO ADMIN */}
+            {/* Card 4: ADMIN */}
             <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
               <Card sx={{ 
                 height: '100%', 
@@ -591,10 +636,10 @@ function Home({ onLoginSuccess }) {
                     <AdminIcon />
                   </Box>
                   <Typography gutterBottom variant="h6" component="h3" sx={{ fontWeight: 800, color: '#4a148c', fontSize: '1.1rem', letterSpacing: 0.3 }}>
-                    DEO ADMIN
+                    ADMIN
                   </Typography>
                   <Typography variant="body2" sx={{ color: '#718096', mt: 1, minHeight: '40px', fontWeight: 500 }}>
-                    Data Entry Operations Management System
+                    Admin Management System
                   </Typography>
                   <Button 
                     variant="contained" 
@@ -616,6 +661,60 @@ function Home({ onLoginSuccess }) {
             </Box>
 
           </Box>
+
+          {/* Card 5: DIGITAL USER (separate row) */}
+          <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>
+            <Box sx={{ width: 280, display: 'flex', flexDirection: 'column' }}>
+              <Card sx={{ 
+                height: '100%', 
+                display: 'flex', 
+                flexDirection: 'column', 
+                transition: 'transform 0.3s ease, box-shadow 0.3s ease',
+                '&:hover': {
+                  transform: 'translateY(-6px)',
+                  boxShadow: '0 12px 24px rgba(230, 81, 0, 0.15)'
+                }
+              }}>
+                <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', p: 3 }}>
+                  <Box sx={{ 
+                    bgcolor: '#e65100', 
+                    width: 76, 
+                    height: 76, 
+                    borderRadius: '50%', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    mb: 2.5,
+                    boxShadow: '0 4px 10px rgba(230, 81, 0, 0.3)'
+                  }}>
+                    <DigitalUserIcon />
+                  </Box>
+                  <Typography gutterBottom variant="h6" component="h3" sx={{ fontWeight: 800, color: '#e65100', fontSize: '1.1rem', letterSpacing: 0.3 }}>
+                    DIGITAL USER
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: '#718096', mt: 1, minHeight: '40px', fontWeight: 500 }}>
+                    Digital Platform Access & Management System
+                  </Typography>
+                  <Button 
+                    variant="contained" 
+                    fullWidth 
+                    onClick={() => handleOpenLogin('digital')}
+                    sx={{ 
+                      mt: 4, 
+                      bgcolor: '#e65100', 
+                      color: 'white',
+                      fontWeight: 'bold',
+                      py: 1.1,
+                      '&:hover': { bgcolor: '#bf360c' }
+                    }}
+                  >
+                    Login Now &nbsp;&nbsp;➔
+                  </Button>
+                </CardContent>
+              </Card>
+            </Box>
+          </Box>
+
         </Box>
 
         {/* Mobile Login List Items (display on mobile only) */}
@@ -781,9 +880,47 @@ function Home({ onLoginSuccess }) {
             <ChevronRightIcon sx={{ color: '#4a148c' }} />
           </Box>
 
-        </Box>
+          {/* Mobile Card 5: DIGITAL USER */}
+          <Box 
+            onClick={() => handleOpenLogin('digital')}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              bgcolor: '#ffffff',
+              borderRadius: '8px',
+              borderLeft: '5px solid #e65100',
+              boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.08)',
+              p: 2,
+              cursor: 'pointer',
+              transition: 'transform 0.1s ease',
+              '&:active': { transform: 'scale(0.98)' }
+            }}
+          >
+            <Box sx={{ 
+              bgcolor: '#e65100', 
+              width: 48, 
+              height: 48, 
+              borderRadius: '50%', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              mr: 2,
+              flexShrink: 0
+            }}>
+              <DigitalUserIcon />
+            </Box>
+            <Box sx={{ flexGrow: 1, textAlign: 'left' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#e65100', fontSize: '0.92rem', lineHeight: 1.2 }}>
+                DIGITAL USER
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#718096', fontWeight: 600 }}>
+                Digital Platform Access & Management System
+              </Typography>
+            </Box>
+            <ChevronRightIcon sx={{ color: '#e65100' }} />
+          </Box>
 
-        {/* 4 Bottom Features Strip (Desktop only) */}
+        </Box>
         <Box sx={{ display: { xs: 'none', md: 'block' }, width: '100%', pt: 5, pb: 2, zIndex: 1, position: 'relative' }}>
           <Box sx={{ 
             display: 'flex', 
@@ -1039,10 +1176,24 @@ function Home({ onLoginSuccess }) {
           </Typography>
         </Box>
 
-        {/* Center: Copyright */}
-        <Typography variant="caption" sx={{ fontSize: '0.72rem', opacity: 0.9, fontWeight: 500, textAlign: 'center', flexGrow: 1, minWidth: { xs: 'auto', md: '280px' }, width: { xs: '100%', md: 'auto' } }}>
-          © 2025 Dr. S.C. Deb Homoeo Research Laboratory (Pvt) Ltd. All Rights Reserved.
-        </Typography>
+        {/* Center: Copyright and developer credit */}
+        <Box sx={{ textAlign: 'center', flexGrow: 1, minWidth: { xs: 'auto', md: '280px' }, width: { xs: '100%', md: 'auto' } }}>
+          <Typography variant="caption" component="div" sx={{ fontSize: '0.72rem', opacity: 0.9, fontWeight: 500 }}>
+            © 2025 Dr. S.C. Deb Homoeo Research Laboratory (Pvt) Ltd. All Rights Reserved.
+          </Typography>
+          <Typography variant="caption" component="div" sx={{ fontSize: '0.68rem', opacity: 0.95, mt: 0.25 }}>
+            Developed by{' '}
+            <Box
+              component="a"
+              href="https://thinktechsoftware.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={{ color: 'inherit', fontWeight: 800, textDecoration: 'underline' }}
+            >
+              Thinktech Software
+            </Box>
+          </Typography>
+        </Box>
 
         {/* Right Side: Slogan */}
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, width: { xs: '100%', md: 'auto' } }}>

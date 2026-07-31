@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
+import { API_BASE_URL } from '../config';
 import { BarChart, Bar, XAxis, YAxis, LabelList, PieChart, Pie, Cell, LineChart, Line, ResponsiveContainer, CartesianGrid, Tooltip } from 'recharts';
-import { ComposableMap, Geographies, Geography, Marker } from 'react-simple-maps';
+import { ComposableMap, Geographies, Geography } from 'react-simple-maps';
+import dayjs from 'dayjs';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 const DownloadIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '6px' }}>
@@ -73,6 +78,13 @@ const CancelledIcon = () => (
   </svg>
 );
 
+const DispatchedIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0d47a1" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+    <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+  </svg>
+);
+
 const INDIA_STATES = {
   'Andhra Pradesh': { slug: 'andhra-pradesh', center: [79.74, 15.91], scale: 2500 },
   'Arunachal Pradesh': { slug: 'arunachal-pradesh', center: [94.72, 28.21], scale: 3000 },
@@ -113,6 +125,81 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const [chartType, setChartType] = useState('line');
   const [selectedState, setSelectedState] = useState('Bihar');
 
+  // Database States
+  const [orders, setOrders] = useState([]);
+  const [mrs, setMrs] = useState([]);
+  const [parties, setParties] = useState([]);
+  const [challans, setChallans] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Filters Applied states
+  const [appliedMr, setAppliedMr] = useState('MR RAHUL KUMAR (MR1258)');
+  const [appliedFromDate, setAppliedFromDate] = useState('2026-05-01');
+  const [appliedToDate, setAppliedToDate] = useState('2026-05-20');
+
+  // Tooltip tracking state
+  const [tooltipContent, setTooltipContent] = useState(null); // { name, count, x, y }
+
+  // Helper to extract or fallback state from party address
+  const getPartyState = (party) => {
+    if (party.state) return party.state;
+    if (party.address) {
+      const addr = party.address.toLowerCase();
+      if (addr.includes('west bengal') || addr.includes('kolkata')) return 'West Bengal';
+      if (addr.includes('bihar') || addr.includes('patna')) return 'Bihar';
+      if (addr.includes('jharkhand')) return 'Jharkhand';
+      if (addr.includes('uttar pradesh')) return 'Uttar Pradesh';
+      if (addr.includes('delhi')) return 'Delhi';
+    }
+    return 'Bihar'; // fallback default
+  };
+
+  // Local date formatter to prevent UTC day shifting
+  const getLocalDateString = (date) => {
+    if (!date || isNaN(date.getTime())) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  React.useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [ordersRes, mrsRes, partiesRes, challansRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/orders`),
+          fetch(`${API_BASE_URL}/api/mrs`),
+          fetch(`${API_BASE_URL}/api/parties`),
+          fetch(`${API_BASE_URL}/api/challans`)
+        ]);
+        
+        let fetchedMrs = [];
+        if (mrsRes.ok) {
+          fetchedMrs = await mrsRes.json();
+          setMrs(fetchedMrs);
+        }
+        if (ordersRes.ok) {
+          setOrders(await ordersRes.json());
+        }
+        if (partiesRes.ok) setParties(await partiesRes.json());
+        if (challansRes.ok) setChallans(await challansRes.json());
+
+        // Select first MR by default
+        if (fetchedMrs.length > 0) {
+          const firstMrVal = `${fetchedMrs[0].user?.name || fetchedMrs[0].name || ''} (${fetchedMrs[0].code})`;
+          setSelectedMr(firstMrVal);
+          setAppliedMr(firstMrVal);
+        }
+      } catch (err) {
+        console.error('Error fetching dashboard reports data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
   React.useEffect(() => {
     if (!activeSubmenu) return;
     if (activeSubmenu.startsWith('reports_mr_')) {
@@ -144,16 +231,1058 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
     }
   };
 
-  const detailsData = [
-    { id: 'ORD890120001', date: '20 May 2025', time: '10:30 AM', party: 'SHREE MEDICAL STORE', status: 'Pending Approval', amount: '₹ 12,450.00', statusColor: '#ea580c', statusBg: 'rgba(234,88,12,0.08)' },
-    { id: 'ORD890120002', date: '19 May 2025', time: '04:15 PM', party: 'JANATA MEDICAL HALL', status: 'Approved', amount: '₹ 8,900.00', statusColor: '#16a34a', statusBg: 'rgba(22,163,74,0.08)' },
-    { id: 'ORD890120003', date: '19 May 2025', time: '11:05 AM', party: 'NEW LIFE MEDICALS', status: 'Dispatched', amount: '₹ 15,200.00', statusColor: '#0284c7', statusBg: 'rgba(2,132,199,0.08)' },
-    { id: 'ORD890120004', date: '18 May 2025', time: '03:40 PM', party: 'MAA DURGA MEDICAL', status: 'Delivered', amount: '₹ 22,100.00', statusColor: '#8b5cf6', statusBg: 'rgba(139,92,246,0.08)' },
-    { id: 'ORD890120005', date: '18 May 2025', time: '10:20 AM', party: 'SAI MEDICAL HALL', status: 'Cancelled', amount: '₹ 4,350.00', statusColor: '#dc2626', statusBg: 'rgba(220,38,38,0.08)' }
+  const handleApplyFilters = () => {
+    setAppliedMr(selectedMr);
+    setAppliedFromDate(fromDate);
+    setAppliedToDate(toDate);
+  };
+
+  const handleResetFilters = () => {
+    if (mrs.length > 0) {
+      const firstMrVal = `${mrs[0].user?.name || mrs[0].name || ''} (${mrs[0].code})`;
+      setSelectedMr(firstMrVal);
+      setAppliedMr(firstMrVal);
+    } else {
+      setSelectedMr('MR RAHUL KUMAR (MR1258)');
+      setAppliedMr('MR RAHUL KUMAR (MR1258)');
+    }
+    // Dynamic fallback logic
+    if (orders.length > 0) {
+      let minDate = null;
+      let maxDate = null;
+      orders.forEach(o => {
+        const d = new Date(o.date);
+        if (!isNaN(d.getTime())) {
+          if (!minDate || d < minDate) minDate = d;
+          if (!maxDate || d > maxDate) maxDate = d;
+        }
+      });
+      if (minDate && maxDate) {
+        const minStr = getLocalDateString(minDate);
+        const maxStr = getLocalDateString(maxDate);
+        setFromDate(minStr);
+        setAppliedFromDate(minStr);
+        setToDate(maxStr);
+        setAppliedToDate(maxStr);
+        return;
+      }
+    }
+    setFromDate('2026-05-01');
+    setAppliedFromDate('2026-05-01');
+    setToDate('2026-05-20');
+    setAppliedToDate('2026-05-20');
+  };
+
+  // Set default Date range dynamically based on min/max of orders in database
+  React.useEffect(() => {
+    if (orders.length > 0) {
+      let minDate = null;
+      let maxDate = null;
+      
+      orders.forEach(o => {
+        const d = new Date(o.date);
+        if (!isNaN(d.getTime())) {
+          if (!minDate || d < minDate) minDate = d;
+          if (!maxDate || d > maxDate) maxDate = d;
+        }
+      });
+      
+      if (minDate && maxDate) {
+        const minStr = getLocalDateString(minDate);
+        const maxStr = getLocalDateString(maxDate);
+        
+        setFromDate(minStr);
+        setAppliedFromDate(minStr);
+        setToDate(maxStr);
+        setAppliedToDate(maxStr);
+      } else {
+        const end = new Date();
+        const start = new Date();
+        start.setDate(end.getDate() - 30);
+        
+        const endStr = getLocalDateString(end);
+        const startStr = getLocalDateString(start);
+        
+        setFromDate(startStr);
+        setAppliedFromDate(startStr);
+        setToDate(endStr);
+        setAppliedToDate(endStr);
+      }
+    } else {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(end.getDate() - 30);
+      
+      const endStr = getLocalDateString(end);
+      const startStr = getLocalDateString(start);
+      
+      setFromDate(startStr);
+      setAppliedFromDate(startStr);
+      setToDate(endStr);
+      setAppliedToDate(endStr);
+    }
+  }, [orders]);
+
+  // Helper trend calculator
+  const getTrendPercentage = (current, last) => {
+    if (!last || last === 0) {
+      return current > 0 ? { pct: '100%', up: true } : { pct: '0%', up: true };
+    }
+    const diff = current - last;
+    const pct = Math.round((Math.abs(diff) / last) * 100);
+    return {
+      pct: `${pct}%`,
+      up: diff >= 0
+    };
+  };
+
+  const formatDateForDisplay = (dateStr) => {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  };
+
+  const getCleanOrderNo = (orderNo, id) => {
+    const rawVal = orderNo || '';
+    if (!rawVal) return '';
+    const baseVal = rawVal.includes('/') ? rawVal.split('/')[0] : rawVal;
+    return baseVal;
+  };
+
+  const handlePrint = () => {
+    const isMgmt = activeTab === 'mgmt_dashboard';
+    const dataToExport = isMgmt ? mgmtFilteredOrders : subTabOrders;
+    
+    if (!dataToExport || dataToExport.length === 0) {
+      alert('No data available to print.');
+      return;
+    }
+
+    let rowsHtml = '';
+    let totalAllQty = 0;
+    let totalAllItems = 0;
+    let totalAllAmount = 0;
+
+    const parseJSON = (val) => {
+      if (!val) return [];
+      if (Array.isArray(val)) return val;
+      try {
+        return JSON.parse(val);
+      } catch {
+        return [];
+      }
+    };
+
+    dataToExport.forEach((o, idx) => {
+      const itemsList = parseJSON(o.items);
+      const groupsList = parseJSON(o.groups);
+      const isPending = String(o.status || '').toLowerCase() === 'pending';
+
+      const totalOrderItems = itemsList.length;
+      
+      let totalOrderQty = 0;
+      if (!isPending && groupsList.length > 0) {
+        totalOrderQty = groupsList.reduce((s, g) => s + (parseInt(g.count) || 0), 0);
+      } else {
+        totalOrderQty = itemsList.reduce((s, i) => s + (parseInt(i.qty || i.quantity) || 0), 0);
+      }
+
+      const amt = calculateOrderAmount(o);
+      
+      totalAllItems += totalOrderItems;
+      totalAllQty += totalOrderQty;
+      totalAllAmount += amt;
+
+      const cleanId = getCleanOrderNo(o.orderNo, o.id);
+
+      rowsHtml += `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="font-weight: bold; color: #0d47a1;">${cleanId}</td>
+          <td>${o.date} ${o.time || ''}</td>
+          <td style="font-weight: bold; color: #1e293b;">${o.partyName || ''}</td>
+          <td style="font-weight: bold; text-transform: uppercase;">${o.status || 'Pending'}</td>
+          <td style="text-align: right; font-weight: bold; color: #d32f2f;">₹ ${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+          <td>${o.mrName || '--'}</td>
+        </tr>
+      `;
+
+      let detailsHtml = '';
+
+      // Items Sub-table
+      if (itemsList.length > 0) {
+        detailsHtml += `
+          <div style="margin-bottom: 8px;">
+            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px; text-align: left;">Items List:</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 1px solid #cbd5e1;">
+                  <th style="padding: 4px; font-weight: bold; width: 30px;">Sl.</th>
+                  <th style="padding: 4px; font-weight: bold;">Category</th>
+                  <th style="padding: 4px; font-weight: bold;">Item Name</th>
+                  <th style="padding: 4px; font-weight: bold;">Packing</th>
+                  <th style="padding: 4px; text-align: center; font-weight: bold; width: 60px;">Qty</th>
+                  <th style="padding: 4px; font-weight: bold;">Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsList.map((item, iIdx) => `
+                  <tr style="border-bottom: 1px dashed #e2e8f0;">
+                    <td style="padding: 4px;">${iIdx + 1}</td>
+                    <td style="padding: 4px; font-weight: 600; color: #475569;">${item.category || '--'}</td>
+                    <td style="padding: 4px; font-weight: bold; color: #0d47a1;">${item.item || item.name || '--'}</td>
+                    <td style="padding: 4px;">${item.packingSize || item.packing || '--'}</td>
+                    <td style="padding: 4px; text-align: center; font-weight: bold; color: #d32f2f;">${item.qty || item.quantity || 0}</td>
+                    <td style="padding: 4px; color: #64748b;">${item.remarks || '--'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      // Groups Sub-table (only if not pending)
+      if (!isPending && groupsList.length > 0) {
+        detailsHtml += `
+          <div>
+            <div style="font-size: 8pt; font-weight: 800; color: #16a34a; text-transform: uppercase; margin: 6px 0 4px 0; text-align: left;">Group Packaging:</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+              <thead>
+                <tr style="background-color: #f0fdf4; border-bottom: 1px solid #bbf7d0;">
+                  <th style="padding: 4px; font-weight: bold; width: 30px; color: #15803d;">Sl.</th>
+                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Group Name</th>
+                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Packing Size</th>
+                  <th style="padding: 4px; text-align: center; font-weight: bold; width: 60px; color: #15803d;">Qty</th>
+                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${groupsList.map((grp, gIdx) => {
+                  const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : grp.name;
+                  return `
+                    <tr style="border-bottom: 1px dashed #bbf7d0;">
+                      <td style="padding: 4px; color: #15803d;">${gIdx + 1}</td>
+                      <td style="padding: 4px; font-weight: 700; color: #15803d;">${gName}</td>
+                      <td style="padding: 4px; font-weight: bold; color: #0d47a1;">${grp.size || '--'}</td>
+                      <td style="padding: 4px; text-align: center; font-weight: bold; color: #d32f2f;">${grp.count || 0}</td>
+                      <td style="padding: 4px; color: #64748b;">${grp.remarks || '--'}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      if (detailsHtml) {
+        rowsHtml += `
+          <tr>
+            <td colspan="7" style="padding: 10px 15px 15px 45px; background-color: #fcfcfc;">
+              ${detailsHtml}
+            </td>
+          </tr>
+        `;
+      }
+    });
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'absolute';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = 'none';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(`
+      <html>
+      <head>
+        <title>Sales Report - ${appliedFromDate} to ${appliedToDate}</title>
+        <style>
+          body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 0; padding: 25px; color: #1e293b; }
+          .logo-area { display: flex; align-items: flex-start; gap: 15px; margin-bottom: 25px; }
+          .company-title { font-size: 13.5px; font-weight: bold; color: #000000; margin: 0; text-family: 'Segoe UI', sans-serif; text-align: left; }
+          .company-subtitle { font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.3; font-family: 'Segoe UI', sans-serif; text-align: left; }
+          .doc-title { font-size: 13pt; font-weight: 800; text-align: center; margin-top: 15px; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px; }
+          
+          .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 25px; }
+          .meta-table td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9.5pt; vertical-align: middle; }
+          .meta-label { font-weight: 700; color: #475569; width: 18%; background-color: #f8fafc; text-transform: uppercase; font-size: 8pt; letter-spacing: 0.3px; }
+          .meta-val { color: #0f172a; font-weight: 600; }
+          
+          .section-title { font-size: 10pt; font-weight: 800; color: #0d47a1; text-transform: uppercase; letter-spacing: 0.5px; margin: 25px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px; }
+          
+          .data-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+          .data-table th { background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: left; letter-spacing: 0.3px; }
+          .data-table td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; color: #1e293b; }
+          
+          .summary-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+          .summary-table td { border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc; }
+          
+          .footer-signs { width: 100%; margin-top: 65px; border: none; }
+          .sign-cell { width: 50%; text-align: center; font-size: 9.5pt; font-weight: bold; color: #475569; }
+          .sign-line { width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 auto 8px auto; }
+          
+          @media print {
+            body { padding: 5px; }
+            .meta-table td, .data-table th, .data-table td, .summary-table td { border-color: #000 !important; }
+            .company-title { color: #000 !important; }
+            .section-title { color: #000 !important; border-bottom-color: #000 !important; }
+            @page { size: A4; margin: 12mm 10mm; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="logo-area">
+          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="DR. S.C. DEB Logo" style="height: 48px; width: auto;" />
+          <div>
+            <div class="company-title">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+            <div class="company-subtitle">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+          </div>
+        </div>
+        
+        <div class="doc-title">${isMgmt ? 'Management Dashboard Summary Report' : 'Sales Representative Performance Report'}</div>
+        
+        <table class="meta-table">
+          <tr>
+            <td class="meta-label">Report Period</td>
+            <td class="meta-val">${appliedFromDate} to ${appliedToDate}</td>
+            <td class="meta-label">Report Type</td>
+            <td class="meta-val">${isMgmt ? 'Management Summary' : 'MR Performance'}</td>
+          </tr>
+          <tr>
+            <td class="meta-label">Representative</td>
+            <td class="meta-val" colspan="3" style="font-weight: bold; color: #0d47a1;">${isMgmt ? 'All Medical Representatives' : appliedMr}</td>
+          </tr>
+          <tr>
+            <td class="meta-label">Generated On</td>
+            <td class="meta-val" colspan="3">${new Date().toLocaleString('en-GB')}</td>
+          </tr>
+        </table>
+
+        <!-- Orders Table -->
+        <div class="section-title">Sales Orders Summary</div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 40px; text-align: center;">Sl.</th>
+              <th>Order ID</th>
+              <th>Order Date</th>
+              <th>Party Name</th>
+              <th>Status</th>
+              <th style="width: 100px; text-align: right;">Amount</th>
+              <th>Sales Representative</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+ 
+        <table class="summary-table">
+          <tr>
+            <td>Total Orders: <span style="color: #0d47a1;">${dataToExport.length}</span></td>
+            <td>Total Unique Items: <span style="color: #0d47a1;">${totalAllItems}</span></td>
+            <td>Total Quantity: <span style="color: #0d47a1;">${totalAllQty} Box</span></td>
+            <td style="text-align: right;">Grand Total Amount: <span style="color: #d32f2f;">₹ ${totalAllAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></td>
+          </tr>
+        </table>
+
+        <table class="footer-signs">
+          <tr>
+            <td class="sign-cell">
+              <div class="sign-line"></div>
+              Prepared By
+            </td>
+            <td class="sign-cell">
+              <div class="sign-line"></div>
+              Manager Approval Signatory
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `);
+    doc.close();
+
+    iframe.contentWindow.focus();
+    setTimeout(() => {
+      iframe.contentWindow.print();
+      document.body.removeChild(iframe);
+    }, 500);
+  };
+
+  const handleExportExcel = () => {
+    const isMgmt = activeTab === 'mgmt_dashboard';
+    const dataToExport = isMgmt ? mgmtFilteredOrders : subTabOrders;
+    
+    if (!dataToExport || dataToExport.length === 0) {
+      alert('No order data available to export.');
+      return;
+    }
+
+    let rowsHtml = '';
+    let totalAllQty = 0;
+    let totalAllItems = 0;
+
+    const parseJSON = (val) => {
+      if (!val) return [];
+      if (Array.isArray(val)) return val;
+      try {
+        return JSON.parse(val);
+      } catch {
+        return [];
+      }
+    };
+
+    dataToExport.forEach((o) => {
+      const itemsList = parseJSON(o.items);
+      const groupsList = parseJSON(o.groups);
+      const isPending = String(o.status || '').toLowerCase() === 'pending';
+
+      const totalOrderItems = itemsList.length;
+      
+      let totalOrderQty = 0;
+      if (!isPending && groupsList.length > 0) {
+        totalOrderQty = groupsList.reduce((s, g) => s + (parseInt(g.count) || 0), 0);
+      } else {
+        totalOrderQty = itemsList.reduce((s, i) => s + (parseInt(i.qty || i.quantity) || 0), 0);
+      }
+      
+      totalAllItems += totalOrderItems;
+      totalAllQty += totalOrderQty;
+
+      // Order Meta Row
+      const dispOrderNo = getCleanOrderNo(o.orderNo, o.id);
+      rowsHtml += `
+        <tr style="height: 28px;">
+          <td colspan="2" style="background-color: #e2e8f0; font-weight: bold; border: 1px solid #cbd5e1; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">ORDER NO: ${dispOrderNo}</td>
+          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Date: ${o.date} ${o.time || ''}</td>
+          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Status: ${o.status || 'Pending'}</td>
+          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Party Name: ${o.partyName || ''}</td>
+          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Sales Rep: ${o.mrName || '--'}</td>
+        </tr>
+      `;
+
+      const orderPhotos = Array.isArray(o.photos) && o.photos.length > 0 
+        ? o.photos 
+        : (o.photoUrl ? [o.photoUrl] : []);
+
+      if (orderPhotos.length > 0) {
+        let linksHtml = '';
+        orderPhotos.forEach((pUrl, pIdx) => {
+          const isPdf = pUrl && (pUrl.startsWith('data:application/pdf') || pUrl.toLowerCase().includes('.pdf') || pUrl.startsWith('data:octet-stream'));
+          const label = isPdf ? `Click to View PDF Attachment ${pIdx + 1}` : `Click to View Prescription Photo ${pIdx + 1}`;
+          linksHtml += `
+            <a href="${API_BASE_URL}/api/orders/${o.dbId || o.id.toString().replace('SCDORD', '')}/photo?index=${pIdx}" target="_blank" style="color: #0d47a1; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif; text-decoration: underline; font-size: 9.5pt; margin-right: 15px;">${label}</a>
+          `;
+        });
+
+        rowsHtml += `
+          <tr style="height: 30px;">
+            <td colspan="2" style="background-color: #f8fafc; border: 1px solid #cbd5e1; font-weight: bold; color: #475569; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px; vertical-align: middle;">Attachment Link:</td>
+            <td colspan="8" style="background-color: #ffffff; border: 1px solid #cbd5e1; padding: 6px; text-align: left; vertical-align: middle;">
+              ${linksHtml}
+            </td>
+          </tr>
+        `;
+      }
+
+      // Item Headers
+      rowsHtml += `
+        <tr style="height: 26px; background-color: #0d47a1; color: #ffffff; font-weight: bold; text-align: left;">
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Sl.</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Category</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Item Name</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Packing Size</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Remarks</th>
+        </tr>
+      `;
+
+      // Add items
+      itemsList.forEach((item, idx) => {
+        rowsHtml += `
+          <tr style="height: 24px; background-color: #ffffff;">
+            <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-family: 'Segoe UI', Arial, sans-serif;">${idx + 1}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 700; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.category || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0f172a; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.item || item.name || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif;">${item.packingSize || item.packing || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${item.qty || item.quantity || 0}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">${item.unit || ""}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.remarks || "--"}</td>
+          </tr>
+        `;
+      });
+
+      // Group packaging list (only if not pending)
+      if (!isPending && groupsList.length > 0) {
+        rowsHtml += `
+          <tr style="height: 26px; background-color: #16a34a; color: #ffffff; font-weight: bold; text-align: left;">
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Sl.</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Group Name</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Packing Size</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
+          </tr>
+        `;
+
+        groupsList.forEach((grp, gIdx) => {
+          const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : grp.name;
+          rowsHtml += `
+            <tr style="height: 24px; background-color: #ffffff;">
+              <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-family: 'Segoe UI', Arial, sans-serif;">${gIdx + 1}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 700; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${gName}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${grp.size || "--"}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${grp.count || 0}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">--</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${grp.remarks || "--"}</td>
+            </tr>
+          `;
+        });
+      }
+
+      // Order Summary Row
+      rowsHtml += `
+        <tr style="height: 26px; background-color: #f8fafc; font-weight: bold;">
+          <td style="border: 1px solid #cbd5e1; padding: 5px; color: #0f172a; font-family: 'Segoe UI', Arial, sans-serif;">SUMMARY:</td>
+          <td style="border: 1px solid #cbd5e1; padding: 5px; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">Total Items in Order: ${totalOrderItems}</td>
+          <td style="border: 1px solid #cbd5e1; padding: 5px; text-align: center; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="5">Total Order Quantity: ${totalOrderQty}</td>
+        </tr>
+        <tr style="height: 15px;"><td colspan="10" style="border: none;"></td></tr>
+      `;
+    });
+
+    // Grand Totals Banner
+    const grandTotalsHtml = `
+      <tr style="height: 28px; background-color: #ecfdf5; font-weight: bold;">
+        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">GRAND TOTALS:</td>
+        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Total Orders: ${dataToExport.length}</td>
+        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Total Items: ${totalAllItems}</td>
+        <td style="border: 2px solid #10b981; padding: 6px; text-align: center; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Grand Total Quantity: ${totalAllQty}</td>
+      </tr>
+    `;
+
+    const htmlTemplate = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta charset="utf-8">
+        <!--[if gte mso 9]>
+        <xml>
+          <x:ExcelWorkbook>
+            <x:ExcelWorksheets>
+              <x:ExcelWorksheet>
+                <x:Name>${isMgmt ? 'Management Report' : 'MR Report'}</x:Name>
+                <x:WorksheetOptions>
+                  <x:DisplayGridlines/>
+                </x:WorksheetOptions>
+              </x:ExcelWorksheet>
+            </x:ExcelWorksheets>
+          </x:ExcelWorkbook>
+        </xml>
+        <![endif]-->
+        <style>
+          table { border-collapse: collapse; font-family: 'Segoe UI', Calibri, Arial, sans-serif; }
+          th, td { font-size: 10pt; vertical-align: middle; }
+        </style>
+      </head>
+      <body>
+        <table>
+          <!-- Main Title Banner -->
+          <tr style="height: 45px;">
+            <td colspan="10" style="font-size: 16pt; font-weight: 800; text-align: center; color: #0d47a1; border: none; font-family: 'Segoe UI', Arial, sans-serif;">
+              DR S C DEB HOMOEO LABORATORY PVT. LTD. - ${isMgmt ? 'MANAGEMENT DASHBOARD' : 'MR PERFORMANCE'} REPORT
+            </td>
+          </tr>
+          <tr style="height: 20px;">
+            <td colspan="10" style="font-size: 9.5pt; text-align: center; color: #64748b; border: none; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif;">
+              Report Range: ${appliedFromDate} to ${appliedToDate} | Generated On: ${new Date().toLocaleString('en-GB')}
+            </td>
+          </tr>
+          <tr style="height: 20px;"><td colspan="10" style="border: none;"></td></tr>
+          
+          ${rowsHtml}
+          ${grandTotalsHtml}
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([htmlTemplate], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    const prefix = isMgmt ? 'Management_Report' : `MR_Report_${appliedMr.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const filename = `${prefix}_${appliedFromDate}_to_${appliedToDate}.xls`;
+    link.setAttribute("download", filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // --- DYNAMIC MR PERFORMANCE DATA CALCULATIONS ---
+  const getFilteredOrders = () => {
+    let mrCode = '';
+    const match = appliedMr.match(/\(([^)]+)\)/);
+    if (match) {
+      mrCode = match[1];
+    }
+    
+    return orders.filter(order => {
+      if (mrCode && order.mrCode !== mrCode) {
+        return false;
+      }
+      const dateObj = new Date(order.date);
+      if (isNaN(dateObj.getTime())) return true;
+      const ymd = getLocalDateString(dateObj);
+      return ymd >= appliedFromDate && ymd <= appliedToDate;
+    });
+  };
+
+  const filteredOrders = getFilteredOrders();
+
+  // Auto-focus selectedState based on available orders
+  React.useEffect(() => {
+    if (filteredOrders.length > 0) {
+      const firstOrder = filteredOrders[0];
+      const party = parties.find(p => p.name === firstOrder.partyName);
+      if (party) {
+        const partyState = getPartyState(party);
+        if (partyState && INDIA_STATES[partyState]) {
+          setSelectedState(partyState);
+        }
+      }
+    }
+  }, [filteredOrders, parties]);
+
+  // Prev Period Calculations
+  const getPrevPeriodOrders = () => {
+    let mrCode = '';
+    const match = appliedMr.match(/\(([^)]+)\)/);
+    if (match) {
+      mrCode = match[1];
+    }
+
+    const start = new Date(appliedFromDate);
+    const end = new Date(appliedToDate);
+    const diffTime = Math.abs(end - start);
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+
+    const prevEnd = new Date(start);
+    prevEnd.setDate(prevEnd.getDate() - 1);
+    const prevStart = new Date(prevEnd);
+    prevStart.setDate(prevStart.getDate() - (diffDays - 1));
+
+    const prevYmdStart = getLocalDateString(prevStart);
+    const prevYmdEnd = getLocalDateString(prevEnd);
+
+    return orders.filter(order => {
+      if (mrCode && order.mrCode !== mrCode) return false;
+      const dateObj = new Date(order.date);
+      if (isNaN(dateObj.getTime())) return false;
+      const ymd = getLocalDateString(dateObj);
+      return ymd >= prevYmdStart && ymd <= prevYmdEnd;
+    });
+  };
+
+  const prevPeriodOrders = getPrevPeriodOrders();
+  
+  // MR Performance counts
+  const submittedCount = filteredOrders.length;
+  const pendingCount = filteredOrders.filter(o => o.status === 'Pending').length;
+  const approvedCount = filteredOrders.filter(o => o.status === 'Approved').length;
+  const dispatchedCount = filteredOrders.filter(o => o.status === 'Dispatched').length;
+  const deliveredCount = filteredOrders.filter(o => o.status === 'Delivered').length;
+  const cancelledCount = filteredOrders.filter(o => o.status === 'Cancelled').length;
+
+  const prevSubmitted = prevPeriodOrders.length;
+  const prevPending = prevPeriodOrders.filter(o => o.status === 'Pending').length;
+  const prevApproved = prevPeriodOrders.filter(o => o.status === 'Approved').length;
+  const prevDispatched = prevPeriodOrders.filter(o => o.status === 'Dispatched').length;
+  const prevDelivered = prevPeriodOrders.filter(o => o.status === 'Delivered').length;
+  const prevCancelled = prevPeriodOrders.filter(o => o.status === 'Cancelled').length;
+
+  const trendSubmitted = getTrendPercentage(submittedCount, prevSubmitted);
+  const trendPending = getTrendPercentage(pendingCount, prevPending);
+  const trendApproved = getTrendPercentage(approvedCount, prevApproved);
+  const trendDispatched = getTrendPercentage(dispatchedCount, prevDispatched);
+  const trendDelivered = getTrendPercentage(deliveredCount, prevDelivered);
+  const trendCancelled = getTrendPercentage(cancelledCount, prevCancelled);
+
+  // MR Trend Analysis Line Chart Data
+  const getTrendChartData = () => {
+    const dayMap = {};
+    const start = new Date(appliedFromDate);
+    const end = new Date(appliedToDate);
+    
+    // Continuous days in the date range
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const dateLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      dayMap[dateLabel] = { 
+        date: dateLabel, 
+        submitted: 0, 
+        pending: 0, 
+        approved: 0, 
+        dispatched: 0, 
+        delivered: 0, 
+        cancelled: 0 
+      };
+    }
+    
+    filteredOrders.forEach(order => {
+      const orderDateObj = new Date(order.date);
+      if (isNaN(orderDateObj.getTime())) return;
+      const dateLabel = orderDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      if (dayMap[dateLabel]) {
+        dayMap[dateLabel].submitted += 1;
+        if (order.status === 'Pending') dayMap[dateLabel].pending += 1;
+        else if (order.status === 'Approved') dayMap[dateLabel].approved += 1;
+        else if (order.status === 'Dispatched') dayMap[dateLabel].dispatched += 1;
+        else if (order.status === 'Delivered') dayMap[dateLabel].delivered += 1;
+        else if (order.status === 'Cancelled') dayMap[dateLabel].cancelled += 1;
+      }
+    });
+    
+    return Object.values(dayMap);
+  };
+
+  const trendChartData = getTrendChartData();
+
+  // MR Order Status Distribution
+  const statusPieData = [
+    { name: 'Pending', val: pendingCount, color: '#ea580c' },
+    { name: 'Approved', val: approvedCount, color: '#16a34a' },
+    { name: 'Dispatched', val: dispatchedCount, color: '#0d47a1' },
+    { name: 'Delivered', val: deliveredCount, color: '#8b5cf6' },
+    { name: 'Cancelled', val: cancelledCount, color: '#dc2626' }
+  ].filter(item => item.val > 0);
+
+  const totalStatusVal = pendingCount + approvedCount + dispatchedCount + deliveredCount + cancelledCount;
+
+  // MR Top Parties
+  const getTopParties = () => {
+    const partyCounts = {};
+    filteredOrders.forEach(o => {
+      if (o.partyName) {
+        partyCounts[o.partyName] = (partyCounts[o.partyName] || 0) + 1;
+      }
+    });
+    return Object.entries(partyCounts)
+      .map(([name, count]) => ({ name, count: String(count).padStart(2, '0') }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+  };
+
+  const topParties = getTopParties();
+
+  // MR Table Details Subtab Filter
+  const getSubTabOrders = () => {
+    switch (mrSubTab) {
+      case 'approved':
+        return filteredOrders.filter(o => o.status === 'Approved');
+      case 'dispatched':
+        return filteredOrders.filter(o => o.status === 'Dispatched');
+      case 'cancelled':
+        return filteredOrders.filter(o => o.status === 'Cancelled');
+      case 'pending':
+        return filteredOrders.filter(o => o.status === 'Pending');
+      case 'delivery':
+        return filteredOrders.filter(o => o.status === 'Delivered');
+      case 'submitted':
+      default:
+        return filteredOrders;
+    }
+  };
+
+  const getSubTabTitle = () => {
+    switch (mrSubTab) {
+      case 'approved': return 'Orders Approved (Details)';
+      case 'dispatched': return 'Dispatched Orders (Details)';
+      case 'cancelled': return 'Cancelled Orders (Details)';
+      case 'pending': return 'Pending Orders (Details)';
+      case 'delivery': return 'Delivered Orders (Details)';
+      case 'submitted':
+      default:
+        return 'Orders Submitted (Details)';
+    }
+  };
+
+  const subTabOrders = getSubTabOrders();
+
+  const getStatusColorAndBg = (status) => {
+    switch (status) {
+      case 'Pending':
+        return { color: '#ea580c', bg: 'rgba(234,88,12,0.08)' };
+      case 'Approved':
+        return { color: '#16a34a', bg: 'rgba(22,163,74,0.08)' };
+      case 'Dispatched':
+        return { color: '#0284c7', bg: 'rgba(2,132,199,0.08)' };
+      case 'Delivered':
+        return { color: '#8b5cf6', bg: 'rgba(139,92,246,0.08)' };
+      case 'Cancelled':
+      default:
+        return { color: '#dc2626', bg: 'rgba(220,38,38,0.08)' };
+    }
+  };
+
+  const calculateOrderAmount = (order) => {
+    let total = 0;
+    if (Array.isArray(order.items)) {
+      order.items.forEach(item => {
+        if (item.rate && item.qty) {
+          total += (parseFloat(item.rate) * parseInt(item.qty)) || 0;
+        } else if (item.quantity) {
+          total += parseInt(item.quantity) * 120;
+        }
+      });
+    }
+    return total;
+  };
+
+  // MR Territory Analysis
+  const getMrTerritoryData = () => {
+    const territoryMap = {};
+    filteredOrders.forEach(o => {
+      const party = parties.find(p => p.name === o.partyName);
+      if (party) {
+        const partyState = getPartyState(party);
+        if (partyState === selectedState) {
+          const area = party.area || 'Other';
+          territoryMap[area] = (territoryMap[area] || 0) + 1;
+        }
+      }
+    });
+    const total = Object.values(territoryMap).reduce((a, b) => a + b, 0);
+    return Object.entries(territoryMap)
+      .map(([t, o]) => ({
+        t,
+        o,
+        p: total > 0 ? `${((o / total) * 100).toFixed(1)}%` : '0%',
+        c: '#2563eb'
+      }))
+      .sort((a, b) => b.o - a.o);
+  };
+
+  const mrTerritoryData = getMrTerritoryData();
+
+  // Helper to fetch order count for a specific district name
+  const getDistrictCountMr = (distName) => {
+    if (!distName) return 0;
+    return mrTerritoryData.find(t => t.t.toLowerCase() === distName.toLowerCase())?.o || 0;
+  };
+
+  // MR Day-wise Bar Chart
+  const getMrDayWiseBarData = () => {
+    const dayMap = {};
+    const end = new Date(appliedToDate);
+    const start = new Date(end);
+    start.setDate(start.getDate() - 6); // Last 7 days of range
+    
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const dateLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      dayMap[dateLabel] = { name: dateLabel, val: 0 };
+    }
+    
+    filteredOrders.forEach(order => {
+      const orderDateObj = new Date(order.date);
+      if (isNaN(orderDateObj.getTime())) return;
+      const dateLabel = orderDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      if (dayMap[dateLabel]) {
+        dayMap[dateLabel].val += 1;
+      }
+    });
+    
+    return Object.values(dayMap);
+  };
+
+  const mrDayWiseBarData = getMrDayWiseBarData();
+
+
+  // --- DYNAMIC MANAGEMENT DASHBOARD DATA CALCULATIONS ---
+  const getMgmtFilteredOrders = () => {
+    return orders.filter(order => {
+      const dateObj = new Date(order.date);
+      if (isNaN(dateObj.getTime())) return true;
+      const ymd = getLocalDateString(dateObj);
+      return ymd >= appliedFromDate && ymd <= appliedToDate;
+    });
+  };
+
+  const mgmtFilteredOrders = getMgmtFilteredOrders();
+
+  const mgmtTotalOrders = mgmtFilteredOrders.length;
+  const mgmtPendingOrders = mgmtFilteredOrders.filter(o => o.status === 'Pending').length;
+  const mgmtDeliveredOrders = mgmtFilteredOrders.filter(o => o.status === 'Delivered').length;
+  const mgmtCancelledOrders = mgmtFilteredOrders.filter(o => o.status === 'Cancelled').length;
+  const mgmtApprovedOrders = mgmtFilteredOrders.filter(o => o.status === 'Approved').length;
+  const mgmtDispatchedOrders = mgmtFilteredOrders.filter(o => o.status === 'Dispatched').length;
+
+  // Management prev period
+  const getMgmtPrevPeriodOrders = () => {
+    const start = new Date(appliedFromDate);
+    const end = new Date(appliedToDate);
+    const diffTime = Math.abs(end - start);
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+
+    const prevEnd = new Date(start);
+    prevEnd.setDate(prevEnd.getDate() - 1);
+    const prevStart = new Date(prevEnd);
+    prevStart.setDate(prevStart.getDate() - (diffDays - 1));
+
+    const prevYmdStart = getLocalDateString(prevStart);
+    const prevYmdEnd = getLocalDateString(prevEnd);
+
+    return orders.filter(order => {
+      const dateObj = new Date(order.date);
+      if (isNaN(dateObj.getTime())) return false;
+      const ymd = getLocalDateString(dateObj);
+      return ymd >= prevYmdStart && ymd <= prevYmdEnd;
+    });
+  };
+
+  const mgmtPrevPeriodOrders = getMgmtPrevPeriodOrders();
+  const mgmtPrevTotal = mgmtPrevPeriodOrders.length;
+  const mgmtPrevPending = mgmtPrevPeriodOrders.filter(o => o.status === 'Pending').length;
+  const mgmtPrevDelivered = mgmtPrevPeriodOrders.filter(o => o.status === 'Delivered').length;
+  const mgmtPrevCancelled = mgmtPrevPeriodOrders.filter(o => o.status === 'Cancelled').length;
+
+  const mgmtTrendTotal = getTrendPercentage(mgmtTotalOrders, mgmtPrevTotal);
+  const mgmtTrendPending = getTrendPercentage(mgmtPendingOrders, mgmtPrevPending);
+  const mgmtTrendDelivered = getTrendPercentage(mgmtDeliveredOrders, mgmtPrevDelivered);
+  const mgmtTrendCancelled = getTrendPercentage(mgmtCancelledOrders, mgmtPrevCancelled);
+
+  // Management Territory-wise
+  const getMgmtTerritoryData = () => {
+    const territoryMap = {};
+    mgmtFilteredOrders.forEach(o => {
+      const party = parties.find(p => p.name === o.partyName);
+      if (party) {
+        const partyState = getPartyState(party);
+        if (partyState === selectedState) {
+          const area = party.area || 'Other';
+          territoryMap[area] = (territoryMap[area] || 0) + 1;
+        }
+      }
+    });
+    const total = Object.values(territoryMap).reduce((a, b) => a + b, 0);
+    return Object.entries(territoryMap)
+      .map(([t, o]) => ({
+        t,
+        o,
+        p: total > 0 ? `${((o / total) * 100).toFixed(1)}%` : '0%',
+        c: '#2563eb'
+      }))
+      .sort((a, b) => b.o - a.o);
+  };
+
+  const mgmtTerritoryData = getMgmtTerritoryData();
+
+  const getDistrictCountMgmt = (distName) => {
+    if (!distName) return 0;
+    return mgmtTerritoryData.find(t => t.t.toLowerCase() === distName.toLowerCase())?.o || 0;
+  };
+
+  // Management MR-wise Bar Chart
+  const getMgmtMrData = () => {
+    const mrMap = {};
+    mgmtFilteredOrders.forEach(o => {
+      if (o.mrName) {
+        mrMap[o.mrName] = (mrMap[o.mrName] || 0) + 1;
+      }
+    });
+    return Object.entries(mrMap)
+      .map(([name, val]) => ({ name: name.replace('MR ', ''), val }))
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 7);
+  };
+
+  const mgmtMrData = getMgmtMrData();
+
+  // Management Line Chart Day-wise
+  const getMgmtDayWiseData = () => {
+    const dayMap = {};
+    const start = new Date(appliedFromDate);
+    const end = new Date(appliedToDate);
+    
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const dateLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      dayMap[dateLabel] = { date: dateLabel, val: 0 };
+    }
+    
+    mgmtFilteredOrders.forEach(order => {
+      const orderDateObj = new Date(order.date);
+      if (isNaN(orderDateObj.getTime())) return;
+      const dateLabel = orderDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      if (dayMap[dateLabel]) {
+        dayMap[dateLabel].val += 1;
+      }
+    });
+    return Object.values(dayMap);
+  };
+
+  const mgmtDayWiseData = getMgmtDayWiseData();
+
+  // Management Order Status Distribution
+  const mgmtStatusOverview = [
+    { label: 'Pending Approval', val: mgmtPendingOrders, color: '#ea580c' },
+    { label: 'Approved', val: mgmtApprovedOrders, color: '#16a34a' },
+    { label: 'Dispatched', val: mgmtDispatchedOrders, color: '#0d47a1' },
+    { label: 'Delivered', val: mgmtDeliveredOrders, color: '#8b5cf6' },
+    { label: 'Cancelled', val: mgmtCancelledOrders, color: '#dc2626' }
+  ].map(item => ({
+    ...item,
+    pct: mgmtTotalOrders > 0 ? `${((item.val / mgmtTotalOrders) * 100).toFixed(1)}%` : '0.0%'
+  }));
+
+  const mgmtMrColors = ['#ea580c', '#16a34a', '#0d47a1', '#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899'];
+  const mgmtMrPieData = mgmtMrData.map((mr, idx) => ({
+    name: mr.name,
+    val: mr.val,
+    color: mgmtMrColors[idx % mgmtMrColors.length]
+  }));
+  const totalMgmtMrPieVal = mgmtMrPieData.reduce((sum, item) => sum + item.val, 0);
+
+  const getStatusPercentageOfTotal = (val) => {
+    if (mgmtTotalOrders === 0) return '0%';
+    return `${((val / mgmtTotalOrders) * 100).toFixed(2)}%`;
+  };
+
+  // Color scale helper for territories based on count
+  const getColorForCount = (count) => {
+    if (count === 0) return '#e2e8f0';
+    if (count <= 2) return '#bfdbfe';
+    if (count <= 5) return '#93c5fd';
+    if (count <= 10) return '#2563eb';
+    return '#1e3a8a';
+  };
+
+  const legendItems = [
+    { label: '> 10', color: '#1e3a8a' },
+    { label: '6 - 10', color: '#2563eb' },
+    { label: '3 - 5', color: '#93c5fd' },
+    { label: '1 - 2', color: '#bfdbfe' },
+    { label: '0', color: '#e2e8f0' }
   ];
 
+  if (loading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '400px', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ width: '40px', height: '40px', border: '4px solid #cbd5e1', borderTopColor: '#0d47a1', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+        <div style={{ fontSize: '0.88rem', color: '#64748b', fontWeight: 700 }}>Loading dynamic analytics...</div>
+        <style>{`
+          @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        `}</style>
+      </div>
+    );
+  }
+
   return (
-    <div className="reports-page-wrapper">
+    <div className="reports-page-wrapper" id="printable-area">
       <style>{`
         .reports-page-wrapper { width: 100%; box-sizing: border-box; }
         .reports-container { width: 100%; display: flex; flex-direction: column; gap: 28px; box-sizing: border-box; text-align: left; font-family: 'Inter', -apple-system, sans-serif; }
@@ -231,34 +1360,192 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         .status-overview-val { color: #1e293b; font-weight: 800; }
         .status-overview-pct { color: #94a3b8; font-weight: 700; }
         .mgmt-date-display { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.78rem; color: #475569; font-weight: 700; background: #fff; height: 36px; box-sizing: border-box; }
+        
+        @media print {
+          /* Override global index.css visibility: hidden rules */
+          #printable-area,
+          #printable-area * {
+            visibility: visible !important;
+          }
+
+          /* Force page body and all layout wrappers to overflow visible and auto height */
+          html, 
+          body, 
+          #root, 
+          #root > div,
+          .print-main-wrapper,
+          .print-content-area,
+          .print-content-body,
+          #printable-area, 
+          .reports-container {
+            display: block !important;
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            overflow: visible !important;
+            overflow-x: visible !important;
+            overflow-y: visible !important;
+            position: relative !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            background-color: #ffffff !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+          }
+
+          /* Hide sidebar, layout header and filter card */
+          nav, 
+          header,
+          aside,
+          .MuiDrawer-root,
+          .MuiAppBar-root,
+          .print-content-area > div:first-child,
+          .filter-card,
+          .reports-header-actions,
+          .reports-footer {
+            display: none !important;
+          }
+
+          /* Optimize grids and section cards for printing */
+          .kpi-row {
+            display: grid !important;
+            grid-template-columns: repeat(4, 1fr) !important;
+            gap: 12px !important;
+            margin-bottom: 20px !important;
+            width: 100% !important;
+          }
+          
+          .charts-row, .charts-row-3 {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr !important;
+            gap: 16px !important;
+            width: 100% !important;
+            margin-bottom: 20px !important;
+          }
+          
+          .charts-row-3 > .report-section-card {
+            width: 100% !important;
+          }
+          
+          .report-section-card, .kpi-card {
+            border: 1px solid #cbd5e1 !important;
+            box-shadow: none !important;
+            background: #ffffff !important;
+            page-break-inside: avoid !important;
+            padding: 16px !important;
+          }
+        }
       `}</style>
 
+      {/* FIXED TOOLTIP OVERLAY */}
+      {tooltipContent && (
+        <div style={{
+          position: 'fixed',
+          top: tooltipContent.y + 15,
+          left: tooltipContent.x + 15,
+          backgroundColor: '#1e293b',
+          color: '#ffffff',
+          padding: '6px 10px',
+          borderRadius: '6px',
+          fontSize: '0.72rem',
+          fontWeight: 800,
+          pointerEvents: 'none',
+          zIndex: 9999,
+          boxShadow: '0 4px 6px rgba(0,0,0,0.15)',
+          border: '1px solid #475569',
+          whiteSpace: 'nowrap'
+        }}>
+          {tooltipContent.name}: {tooltipContent.count} {tooltipContent.count === 1 ? 'Order' : 'Orders'}
+        </div>
+      )}
+
       <div className="reports-container">
+        {/* Global Filter Card */}
+        <div className="filter-card">
+          <div className="tab-selector">
+            <button className={`tab-btn ${activeTab === 'mr_performance' ? 'active' : ''}`} onClick={() => handleTabClick('mr_performance')}>MR Performance</button>
+            <button className={`tab-btn ${activeTab === 'mgmt_dashboard' ? 'active' : ''}`} onClick={() => handleTabClick('mgmt_dashboard')}>Management Dashboard</button>
+          </div>
+          <div className="filters-group">
+            {activeTab === 'mr_performance' && (
+              <select className="filter-select" value={selectedMr} onChange={(e) => setSelectedMr(e.target.value)}>
+                {mrs.map(mr => (
+                  <option key={mr.id} value={`${mr.user?.name || mr.name || ''} (${mr.code})`}>
+                    {mr.user?.name || mr.name || ''} ({mr.code})
+                  </option>
+                ))}
+                {mrs.length === 0 && (
+                  <option value="MR RAHUL KUMAR (MR1258)">MR RAHUL KUMAR (MR1258)</option>
+                )}
+              </select>
+            )}
+            <LocalizationProvider dateAdapter={AdapterDayjs}>
+              <DatePicker
+                label="From Date"
+                value={fromDate ? dayjs(fromDate) : null}
+                onChange={(val) => setFromDate(val ? val.format('YYYY-MM-DD') : '')}
+                slotProps={{
+                  textField: {
+                    size: 'small',
+                    sx: {
+                      '& .MuiOutlinedInput-root': {
+                        borderRadius: 2.5,
+                        fontSize: '0.82rem',
+                        width: '145px',
+                        backgroundColor: '#ffffff'
+                      }
+                    }
+                  }
+                }}
+              />
+              <DatePicker
+                label="To Date"
+                value={toDate ? dayjs(toDate) : null}
+                onChange={(val) => setToDate(val ? val.format('YYYY-MM-DD') : '')}
+                slotProps={{
+                  textField: {
+                    size: 'small',
+                    sx: {
+                      '& .MuiOutlinedInput-root': {
+                        borderRadius: 2.5,
+                        fontSize: '0.82rem',
+                        width: '145px',
+                        backgroundColor: '#ffffff'
+                      }
+                    }
+                  }
+                }}
+              />
+            </LocalizationProvider>
+            <button className="btn-primary" onClick={handleApplyFilters}>Apply</button>
+            <button className="btn-reset" onClick={handleResetFilters}>Reset</button>
+          </div>
+        </div>
+
         {activeTab === 'mgmt_dashboard' ? (
           <>
-            {/* === MANAGEMENT DASHBOARD VIEW (SS1) === */}
+            {/* === MANAGEMENT DASHBOARD VIEW === */}
             <div className="reports-header-row">
               <div>
                 <h2 className="reports-title">Management Dashboard</h2>
                 <p className="reports-subtitle">Get real-time insights and analytics on order processing</p>
               </div>
               <div className="reports-header-actions">
-                <div className="mgmt-date-display">
-                  <CalendarIcon />
-                  01/05/2025 - 20/05/2025
-                </div>
-                <button className="btn-outline"><FilterIcon /> Filters</button>
-                <button className="btn-outline"><DownloadIcon /> Export</button>
+                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export</button>
+                <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button>
               </div>
             </div>
 
             {/* KPI Cards */}
             <div className="kpi-row">
               {[
-                { title: 'Total Orders', value: '1,256', sub: 'All Time', pct: '18%', up: true, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.06)' },
-                { title: 'Pending Orders', value: '128', sub: 'Awaiting Approval', pct: '12%', up: true, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.06)' },
-                { title: 'Delivered Orders', value: '856', sub: 'This Period', pct: '15%', up: true, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.06)' },
-                { title: 'Cancelled Orders', value: '112', sub: 'This Period', pct: '6%', up: false, icon: <CancelledIcon />, bg: 'rgba(220,38,38,0.06)' }
+                { title: 'Total Orders', value: mgmtTotalOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendTotal.pct, up: mgmtTrendTotal.up, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.06)' },
+                { title: 'Pending Orders', value: mgmtPendingOrders.toLocaleString(), sub: 'Awaiting Approval', pct: mgmtTrendPending.pct, up: mgmtTrendPending.up, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.06)' },
+                { title: 'Delivered Orders', value: mgmtDeliveredOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendDelivered.pct, up: mgmtTrendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.06)' },
+                { title: 'Cancelled Orders', value: mgmtCancelledOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendCancelled.pct, up: mgmtTrendCancelled.up, icon: <CancelledIcon />, bg: 'rgba(220,38,38,0.06)' }
               ].map((card, i) => (
                 <div className="kpi-card" key={i}>
                   <div>
@@ -297,9 +1584,39 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                         <ComposableMap projection="geoMercator" width={300} height={250} style={{width:'100%',height:'auto'}} projectionConfig={{center:st.center,scale:st.scale}}>
                           <Geographies geography={`https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/${st.slug}.geojson`}>
                             {({ geographies }) =>
-                              geographies.map((geo, i) => (
-                                <Geography key={geo.rsmKey} geography={geo} fill={['#1e3a8a','#2563eb','#93c5fd','#bfdbfe','#93c5fd','#2563eb','#bfdbfe','#1e3a8a','#93c5fd','#bfdbfe','#2563eb','#bfdbfe'][i % 12]} stroke="#ffffff" strokeWidth={0.6} style={{default:{outline:'none'},hover:{fill:'#d32f2f',outline:'none'},pressed:{outline:'none'}}} />
-                              ))
+                              geographies.map((geo) => {
+                                const distName = geo.properties.district || '';
+                                const count = getDistrictCountMgmt(distName);
+                                const fill = getColorForCount(count);
+                                return (
+                                  <Geography 
+                                    key={geo.rsmKey} 
+                                    geography={geo} 
+                                    fill={fill} 
+                                    stroke="#ffffff" 
+                                    strokeWidth={0.6} 
+                                    style={{
+                                      default: { outline: 'none' },
+                                      hover: { fill: '#d32f2f', outline: 'none', cursor: 'pointer' },
+                                      pressed: { outline: 'none' }
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      setTooltipContent({
+                                        name: distName,
+                                        count,
+                                        x: e.clientX,
+                                        y: e.clientY
+                                      });
+                                    }}
+                                    onMouseMove={(e) => {
+                                      setTooltipContent(prev => prev ? { ...prev, x: e.clientX, y: e.clientY } : null);
+                                    }}
+                                    onMouseLeave={() => {
+                                      setTooltipContent(null);
+                                    }}
+                                  />
+                                );
+                              })
                             }
                           </Geographies>
                         </ComposableMap>
@@ -313,27 +1630,22 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                           <tr><th>Territory</th><th style={{textAlign:'right'}}>Orders</th><th style={{textAlign:'right'}}>% of Total</th></tr>
                         </thead>
                         <tbody>
-                          {[
-                            { t: 'Patna', o: 356, p: '28.34%', c: '#1e3a8a' },
-                            { t: 'Gaya', o: 245, p: '19.49%', c: '#2563eb' },
-                            { t: 'Muzaffarpur', o: 188, p: '14.97%', c: '#2563eb' },
-                            { t: 'Nalanda', o: 145, p: '11.54%', c: '#93c5fd' },
-                            { t: 'Vaishali', o: 128, p: '10.19%', c: '#93c5fd' },
-                            { t: 'Bhojpur', o: 102, p: '8.11%', c: '#bfdbfe' },
-                            { t: 'Other', o: 92, p: '7.33%', c: '#bfdbfe' },
-                          ].map((r, i) => (
+                          {mgmtTerritoryData.map((r, i) => (
                             <tr key={i}>
                               <td style={{display:'flex',alignItems:'center',gap:'6px'}}>
-                                <span style={{width:8,height:8,borderRadius:2,backgroundColor:r.c,flexShrink:0}} />
+                                <span style={{width:8,height:8,borderRadius:2,backgroundColor:getColorForCount(r.o),flexShrink:0}} />
                                 {r.t}
                               </td>
                               <td style={{textAlign:'right'}}>{r.o}</td>
                               <td style={{textAlign:'right'}}>{r.p}</td>
                             </tr>
                           ))}
+                          {mgmtTerritoryData.length === 0 && (
+                            <tr><td colSpan="3" style={{textAlign:'center',color:'#94a3b8'}}>No data for selected state</td></tr>
+                          )}
                           <tr style={{fontWeight:900}}>
                             <td>Total</td>
-                            <td style={{textAlign:'right'}}><b>1,256</b></td>
+                            <td style={{textAlign:'right'}}><b>{mgmtTerritoryData.reduce((sum, item) => sum + item.o, 0)}</b></td>
                             <td style={{textAlign:'right'}}><b>100%</b></td>
                           </tr>
                         </tbody>
@@ -352,15 +1664,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 <div style={{display:'flex',gap:'10px',alignItems:'flex-start',flex:1}}>
                   <div style={{flex:1,height:320}}>
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={[
-                        { name: 'MR Rahul', val: 156 },
-                        { name: 'MR Amit', val: 128 },
-                        { name: 'MR Suresh', val: 112 },
-                        { name: 'MR Rajesh', val: 98 },
-                        { name: 'MR Vikram', val: 85 },
-                        { name: 'MR Deepak', val: 76 },
-                        { name: 'MR Manoj', val: 65 },
-                      ]} layout="vertical" margin={{top:10,right:40,bottom:8,left:0}} barCategoryGap={15}>
+                      <BarChart data={mgmtMrData} layout="vertical" margin={{top:10,right:40,bottom:8,left:0}} barCategoryGap={15}>
                         <XAxis type="number" hide axisLine={false} tickLine={false} />
                         <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tick={{fontSize:13,fill:'#475569',fontWeight:600}} width={100} />
                         <Bar dataKey="val" radius={[0,22,22,0]} fill="#1e73be" maxBarSize={52}>
@@ -374,24 +1678,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     <div style={{width:90,height:90,position:'relative',flexShrink:0}}>
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
-                          <Pie data={[
-                            { val: 356, color: '#ea580c' },
-                            { val: 245, color: '#16a34a' },
-                            { val: 188, color: '#0d47a1' },
-                            { val: 145, color: '#8b5cf6' },
-                            { val: 128, color: '#06b6d4' },
-                            { val: 102, color: '#f59e0b' },
-                            { val: 92, color: '#ec4899' },
-                          ]} cx="50%" cy="50%" innerRadius={28} outerRadius={40} dataKey="val" stroke="none" paddingAngle={1}>
-                            {[
-                              { val: 356, color: '#ea580c' },
-                              { val: 245, color: '#16a34a' },
-                              { val: 188, color: '#0d47a1' },
-                              { val: 145, color: '#8b5cf6' },
-                              { val: 128, color: '#06b6d4' },
-                              { val: 102, color: '#f59e0b' },
-                              { val: 92, color: '#ec4899' },
-                            ].map((entry, i) => (
+                          <Pie data={mgmtMrPieData} cx="50%" cy="50%" innerRadius={28} outerRadius={40} dataKey="val" stroke="none" paddingAngle={1}>
+                            {mgmtMrPieData.map((entry, i) => (
                               <Cell key={i} fill={entry.color} />
                             ))}
                           </Pie>
@@ -399,24 +1687,19 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                       </ResponsiveContainer>
                       <div style={{position:'absolute',top:'50%',left:'50%',transform:'translate(-50%,-50%)',textAlign:'center',pointerEvents:'none'}}>
                         <div style={{fontSize:'0.5rem',fontWeight:800,color:'#64748b',textTransform:'uppercase'}}>Total</div>
-                        <div style={{fontSize:'0.78rem',fontWeight:900,color:'#1e293b'}}>1,256</div>
+                        <div style={{fontSize:'0.78rem',fontWeight:900,color:'#1e293b'}}>{totalMgmtMrPieVal}</div>
                       </div>
                     </div>
                     <div style={{display:'flex',flexDirection:'column',gap:'3px'}}>
-                      {[
-                        { color: '#ea580c', pct: '28.3%' },
-                        { color: '#16a34a', pct: '19.5%' },
-                        { color: '#0d47a1', pct: '15.0%' },
-                        { color: '#8b5cf6', pct: '11.5%' },
-                        { color: '#06b6d4', pct: '10.2%' },
-                        { color: '#f59e0b', pct: '8.1%' },
-                        { color: '#ec4899', pct: '7.3%' },
-                      ].map((leg, i) => (
-                        <div key={i} style={{display:'flex',alignItems:'center',gap:'4px'}}>
-                          <div style={{width:6,height:6,borderRadius:'50%',backgroundColor:leg.color,flexShrink:0}} />
-                          <span style={{fontSize:'0.6rem',color:'#1e293b',fontWeight:800}}>{leg.pct}</span>
-                        </div>
-                      ))}
+                      {mgmtMrPieData.map((leg, i) => {
+                        const pctStr = totalMgmtMrPieVal > 0 ? `${((leg.val / totalMgmtMrPieVal) * 100).toFixed(1)}%` : '0%';
+                        return (
+                          <div key={i} style={{display:'flex',alignItems:'center',gap:'4px'}}>
+                            <div style={{width:6,height:6,borderRadius:'50%',backgroundColor:leg.color,flexShrink:0}} />
+                            <span style={{fontSize:'0.6rem',color:'#1e293b',fontWeight:800}}>{pctStr}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -432,23 +1715,18 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                   <select className="chart-select"><option>Orders</option></select>
                 </div>
                 <div style={{width:'100%',flexGrow:1,minHeight:'220px'}}>
-                    <ResponsiveContainer width="100%" height={220}>
-                      <LineChart data={[
-                        { date: '01 May', val: 80 },{ date: '02 May', val: 92 },{ date: '03 May', val: 75 },{ date: '04 May', val: 98 },{ date: '05 May', val: 110 },
-                        { date: '06 May', val: 120 },{ date: '07 May', val: 105 },{ date: '08 May', val: 115 },{ date: '09 May', val: 130 },{ date: '10 May', val: 125 },
-                        { date: '11 May', val: 140 },{ date: '12 May', val: 135 },{ date: '13 May', val: 128 },{ date: '14 May', val: 132 },{ date: '15 May', val: 138 },
-                        { date: '16 May', val: 142 },{ date: '17 May', val: 150 },{ date: '18 May', val: 148 },{ date: '19 May', val: 155 },{ date: '20 May', val: 156 },
-                      ]} margin={{top:20,right:20,bottom:20,left:25}}>
-                        <CartesianGrid vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="date" axisLine={{stroke:'#cbd5e1'}} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} interval={2} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} domain={[0,200]} ticks={[0,50,100,150,200]} />
-                        <Line type="monotone" dataKey="val" stroke="#0d47a1" strokeWidth={2.2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} activeDot={{r:4,fill:'#0d47a1',stroke:'#fff',strokeWidth:2}}>
-                          <LabelList dataKey="val" position="top" style={{fontSize:9,fill:'#1e293b',fontWeight:800}} />
-                        </Line>
-                        <Tooltip cursor={{stroke:'rgba(0,0,0,0.05)'}} contentStyle={{fontSize:12,borderRadius:6,border:'1px solid #e2e8f0'}} formatter={(v) => [v,'Orders']} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ResponsiveContainer width="100%" height={220}>
+                    <LineChart data={mgmtDayWiseData} margin={{top:20,right:20,bottom:20,left:25}}>
+                      <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="date" axisLine={{stroke:'#cbd5e1'}} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} interval={2} />
+                      <YAxis axisLine={false} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} />
+                      <Line type="monotone" dataKey="val" stroke="#0d47a1" strokeWidth={2.2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} activeDot={{r:4,fill:'#0d47a1',stroke:'#fff',strokeWidth:2}}>
+                        <LabelList dataKey="val" position="top" style={{fontSize:9,fill:'#1e293b',fontWeight:800}} />
+                      </Line>
+                      <Tooltip cursor={{stroke:'rgba(0,0,0,0.05)'}} contentStyle={{fontSize:12,borderRadius:6,border:'1px solid #e2e8f0'}} formatter={(v) => [v,'Orders']} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
 
               {/* Order Status Overview */}
@@ -457,20 +1735,12 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 <div style={{flex:1,display:'flex',flexDirection:'column',gap:'12px'}}>
                   {/* Stacked Bar */}
                   <div className="status-overview-bar">
-                    <div style={{width:'10.19%',backgroundColor:'#ea580c'}} />
-                    <div style={{width:'68.15%',backgroundColor:'#16a34a'}} />
-                    <div style={{width:'15.29%',backgroundColor:'#0d47a1'}} />
-                    <div style={{width:'8.92%',backgroundColor:'#8b5cf6'}} />
-                    <div style={{width:'8.92%',backgroundColor:'#dc2626'}} />
+                    {mgmtStatusOverview.map((r, i) => (
+                      <div key={i} style={{width: getStatusPercentageOfTotal(r.val), backgroundColor: r.color}} />
+                    ))}
                   </div>
 
-                  {[
-                    { label: 'Pending Approval', val: '128', pct: '10.19%', color: '#ea580c' },
-                    { label: 'Approved', val: '856', pct: '68.15%', color: '#16a34a' },
-                    { label: 'Dispatched', val: '192', pct: '15.29%', color: '#0d47a1' },
-                    { label: 'Delivered', val: '112', pct: '8.92%', color: '#8b5cf6' },
-                    { label: 'Cancelled', val: '112', pct: '8.92%', color: '#dc2626' },
-                  ].map((r, i) => (
+                  {mgmtStatusOverview.map((r, i) => (
                     <div className="status-overview-row" key={i}>
                       <div className="status-overview-dot" style={{backgroundColor: r.color}} />
                       <span className="status-overview-label">{r.label}</span>
@@ -481,7 +1751,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
 
                   <div style={{borderTop:'1px solid #e2e8f0',paddingTop:'10px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
                     <span style={{fontSize:'0.78rem',color:'#475569',fontWeight:800}}>Total Orders</span>
-                    <span style={{fontSize:'0.85rem',color:'#1e293b',fontWeight:900}}>1,256 <span style={{fontSize:'0.72rem',color:'#94a3b8',fontWeight:700}}>(100%)</span></span>
+                    <span style={{fontSize:'0.85rem',color:'#1e293b',fontWeight:900}}>{mgmtTotalOrders} <span style={{fontSize:'0.72rem',color:'#94a3b8',fontWeight:700}}>(100%)</span></span>
                   </div>
                 </div>
               </div>
@@ -494,41 +1764,28 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
           </>
         ) : (
           <>
-            {/* === MR PERFORMANCE VIEW (SS2) === */}
+            {/* === MR PERFORMANCE VIEW === */}
             <div className="reports-header-row">
               <div>
                 <h2 className="reports-title">Reports</h2>
                 <p className="reports-subtitle">View performance and analytical reports</p>
               </div>
               <div className="reports-header-actions">
-                <button className="btn-outline"><DownloadIcon /> Export</button>
-                <button className="btn-outline"><PrintIcon /> Print Report</button>
+                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export</button>
+                <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button>
               </div>
             </div>
 
-            <div className="filter-card">
-              <div className="tab-selector">
-                <button className={`tab-btn ${activeTab === 'mr_performance' ? 'active' : ''}`} onClick={() => handleTabClick('mr_performance')}>MR Performance</button>
-                <button className={`tab-btn ${activeTab === 'mgmt_dashboard' ? 'active' : ''}`} onClick={() => handleTabClick('mgmt_dashboard')}>Management Dashboard</button>
-              </div>
-              <div className="filters-group">
-                <select className="filter-select" value={selectedMr} onChange={(e) => setSelectedMr(e.target.value)}>
-                  <option value="MR RAHUL KUMAR (MR1258)">MR RAHUL KUMAR (MR1258)</option>
-                  <option value="MR AMIT KUMAR (MR1259)">MR AMIT KUMAR (MR1259)</option>
-                </select>
-                <input type="date" className="filter-date-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-                <input type="date" className="filter-date-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-                <button className="btn-primary">Apply</button>
-                <button className="btn-reset">Reset</button>
-              </div>
-            </div>
+            {/* Filter card is now global at the top of the container */}
 
             <div className="subtab-bar">
               {[
                 { label: 'Orders Submitted', value: 'submitted' },
-                { label: 'Orders Approved', value: 'approved' },
                 { label: 'Pending Orders', value: 'pending' },
-                { label: 'Delivery Report', value: 'delivery' }
+                { label: 'Orders Approved', value: 'approved' },
+                { label: 'Dispatched Orders', value: 'dispatched' },
+                { label: 'Delivery Report', value: 'delivery' },
+                { label: 'Cancelled Orders', value: 'cancelled' }
               ].map(tab => (
                 <div key={tab.value} className={`subtab-item ${mrSubTab === tab.value ? 'active' : ''}`} onClick={() => handleSubtabClick(tab.value)}>
                   {tab.label}
@@ -538,10 +1795,12 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
 
             <div className="kpi-row">
               {[
-                { title: 'Total Orders Submitted', value: '28', pct: '12%', up: true, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.04)' },
-                { title: 'Total Orders Approved', value: '18', pct: '10%', up: true, icon: <ApprovedIcon />, bg: 'rgba(22,163,74,0.04)' },
-                { title: 'Pending Orders', value: '07', pct: '5%', up: false, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.04)' },
-                { title: 'Delivered Orders', value: '15', pct: '8%', up: true, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.04)' }
+                { title: 'Total Orders Submitted', value: submittedCount.toString(), pct: trendSubmitted.pct, up: trendSubmitted.up, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.04)' },
+                { title: 'Pending Orders', value: pendingCount.toString(), pct: trendPending.pct, up: trendPending.up, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.04)' },
+                { title: 'Approved Orders', value: approvedCount.toString(), pct: trendApproved.pct, up: trendApproved.up, icon: <ApprovedIcon />, bg: 'rgba(22,163,74,0.04)' },
+                { title: 'Dispatched Orders', value: dispatchedCount.toString(), pct: trendDispatched.pct, up: trendDispatched.up, icon: <DispatchedIcon />, bg: 'rgba(13,71,161,0.04)' },
+                { title: 'Delivered Orders', value: deliveredCount.toString(), pct: trendDelivered.pct, up: trendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.04)' },
+                { title: 'Cancelled Orders', value: cancelledCount.toString(), pct: trendCancelled.pct, up: trendCancelled.up, icon: <CancelledIcon />, bg: 'rgba(220,38,38,0.04)' }
               ].map((card, i) => (
                 <div className="kpi-card" key={i}>
                   <div>
@@ -569,32 +1828,51 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                   </select>
                 </div>
                 <div style={{width:'100%',flexGrow:1,minHeight:'160px'}}>
-                    <ResponsiveContainer width="100%" height={160}>
-                      <LineChart data={[
-                        { date: '01 May', submitted: 12, approved: 8, pending: 5 },
-                        { date: '05 May', submitted: 18, approved: 12, pending: 6 },
-                        { date: '10 May', submitted: 20, approved: 15, pending: 8 },
-                        { date: '15 May', submitted: 16, approved: 10, pending: 7 },
-                        { date: '20 May', submitted: 22, approved: 14, pending: 6 },
-                      ]} margin={{top:10,right:10,bottom:20,left:25}}>
+                  <ResponsiveContainer width="100%" height={160}>
+                    {chartType === 'line' ? (
+                      <LineChart data={trendChartData} margin={{top:10,right:10,bottom:20,left:25}}>
                         <CartesianGrid vertical={false} stroke="#f1f5f9" />
                         <XAxis dataKey="date" axisLine={{stroke:'#cbd5e1'}} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} domain={[0,40]} ticks={[0,20,40]} />
-                        <Line type="monotone" dataKey="submitted" stroke="#0d47a1" strokeWidth={2.2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} />
-                        <Line type="monotone" dataKey="approved" stroke="#16a34a" strokeWidth={2.2} dot={{r:3,fill:'#16a34a',stroke:'none'}} />
-                        <Line type="monotone" dataKey="pending" stroke="#ea580c" strokeWidth={2.2} dot={{r:3,fill:'#ea580c',stroke:'none'}} />
+                        <YAxis axisLine={false} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} />
+                        <Line type="monotone" name="Submitted" dataKey="submitted" stroke="#64748b" strokeWidth={1.8} dot={{r:2,fill:'#64748b',stroke:'none'}} />
+                        <Line type="monotone" name="Pending" dataKey="pending" stroke="#ea580c" strokeWidth={2} dot={{r:3,fill:'#ea580c',stroke:'none'}} />
+                        <Line type="monotone" name="Approved" dataKey="approved" stroke="#16a34a" strokeWidth={2} dot={{r:3,fill:'#16a34a',stroke:'none'}} />
+                        <Line type="monotone" name="Dispatched" dataKey="dispatched" stroke="#0d47a1" strokeWidth={2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} />
+                        <Line type="monotone" name="Delivered" dataKey="delivered" stroke="#8b5cf6" strokeWidth={2} dot={{r:3,fill:'#8b5cf6',stroke:'none'}} />
+                        <Line type="monotone" name="Cancelled" dataKey="cancelled" stroke="#dc2626" strokeWidth={2} dot={{r:3,fill:'#dc2626',stroke:'none'}} />
                         <Tooltip cursor={{stroke:'rgba(0,0,0,0.05)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
                       </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div style={{display:'flex',gap:'16px',justifyContent:'center',flexWrap:'wrap',marginTop:'4px'}}>
-                    {[{name:'Submitted',color:'#0d47a1'},{name:'Approved',color:'#16a34a'},{name:'Pending',color:'#ea580c'},{name:'Delivered',color:'#8b5cf6'}].map(leg => (
-                      <div key={leg.name} style={{display:'flex',alignItems:'center',gap:'6px'}}>
-                        <div style={{width:8,height:8,borderRadius:'50%',backgroundColor:leg.color}} />
-                        <span style={{fontSize:'0.7rem',color:'#64748b',fontWeight:800}}>{leg.name}</span>
-                      </div>
-                    ))}
-                  </div>
+                    ) : (
+                      <BarChart data={trendChartData} margin={{top:10,right:10,bottom:20,left:25}}>
+                        <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                        <XAxis dataKey="date" axisLine={{stroke:'#cbd5e1'}} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} />
+                        <YAxis axisLine={false} tickLine={false} tick={{fontSize:10,fill:'#94a3b8',fontWeight:700}} />
+                        <Bar name="Submitted" dataKey="submitted" fill="#64748b" />
+                        <Bar name="Pending" dataKey="pending" fill="#ea580c" />
+                        <Bar name="Approved" dataKey="approved" fill="#16a34a" />
+                        <Bar name="Dispatched" dataKey="dispatched" fill="#0d47a1" />
+                        <Bar name="Delivered" dataKey="delivered" fill="#8b5cf6" />
+                        <Bar name="Cancelled" dataKey="cancelled" fill="#dc2626" />
+                        <Tooltip cursor={{fill:'rgba(0,0,0,0.03)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
+                      </BarChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+                <div style={{display:'flex',gap:'16px',justifyContent:'center',flexWrap:'wrap',marginTop:'4px'}}>
+                  {[
+                    { name: 'Submitted', color: '#64748b' },
+                    { name: 'Pending', color: '#ea580c' },
+                    { name: 'Approved', color: '#16a34a' },
+                    { name: 'Dispatched', color: '#0d47a1' },
+                    { name: 'Delivered', color: '#8b5cf6' },
+                    { name: 'Cancelled', color: '#dc2626' }
+                  ].map(leg => (
+                    <div key={leg.name} style={{display:'flex',alignItems:'center',gap:'6px'}}>
+                      <div style={{width:8,height:8,borderRadius:'50%',backgroundColor:leg.color}} />
+                      <span style={{fontSize:'0.7rem',color:'#64748b',fontWeight:800}}>{leg.name}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="report-section-card">
@@ -603,12 +1881,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                   <div style={{width:180,height:180,position:'relative',flexShrink:0}}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={[
-                          { name: 'Approved', val: 18, color: '#16a34a' },
-                          { name: 'Delivered', val: 15, color: '#0d47a1' },
-                          { name: 'Pending', val: 7, color: '#ea580c' },
-                        ]} cx="50%" cy="50%" innerRadius={50} outerRadius={76} dataKey="val" stroke="none" paddingAngle={2}>
-                          {[{name:'Approved',val:18,color:'#16a34a'},{name:'Delivered',val:15,color:'#0d47a1'},{name:'Pending',val:7,color:'#ea580c'}].map((e,i) => (
+                        <Pie data={statusPieData} cx="50%" cy="50%" innerRadius={50} outerRadius={76} dataKey="val" stroke="none" paddingAngle={2}>
+                          {statusPieData.map((e,i) => (
                             <Cell key={i} fill={e.color} />
                           ))}
                         </Pie>
@@ -616,19 +1890,22 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     </ResponsiveContainer>
                     <div style={{position:'absolute',top:'50%',left:'50%',transform:'translate(-50%,-50%)',textAlign:'center',pointerEvents:'none'}}>
                       <div style={{fontSize:'0.9rem',fontWeight:800,color:'#64748b',textTransform:'uppercase'}}>Total</div>
-                      <div style={{fontSize:'1.5rem',fontWeight:900,color:'#1e293b'}}>40</div>
+                      <div style={{fontSize:'1.5rem',fontWeight:900,color:'#1e293b'}}>{totalStatusVal}</div>
                     </div>
                   </div>
                   <div style={{display:'flex',flexDirection:'column',gap:'16px'}}>
-                    {[{name:'Approved',color:'#16a34a',pct:'18 (45%)'},{name:'Pending',color:'#ea580c',pct:'07 (17.5%)'},{name:'Delivered',color:'#0d47a1',pct:'15 (37.5%)'}].map(leg => (
-                      <div key={leg.name} style={{display:'flex',flexDirection:'column',gap:'4px'}}>
-                        <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
-                          <div style={{width:14,height:14,borderRadius:'50%',backgroundColor:leg.color}} />
-                          <span style={{fontSize:'0.78rem',color:'#1e293b',fontWeight:800}}>{leg.name}</span>
+                    {statusPieData.map(leg => {
+                      const pctOfTotalStr = totalStatusVal > 0 ? `${leg.val} (${((leg.val / totalStatusVal) * 100).toFixed(1)}%)` : '0 (0%)';
+                      return (
+                        <div key={leg.name} style={{display:'flex',flexDirection:'column',gap:'4px'}}>
+                          <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
+                            <div style={{width:14,height:14,borderRadius:'50%',backgroundColor:leg.color}} />
+                            <span style={{fontSize:'0.78rem',color:'#1e293b',fontWeight:800}}>{leg.name}</span>
+                          </div>
+                          <span style={{fontSize:'0.7rem',color:'#64748b',fontWeight:700,paddingLeft:'24px'}}>{pctOfTotalStr}</span>
                         </div>
-                        <span style={{fontSize:'0.7rem',color:'#64748b',fontWeight:700,paddingLeft:'24px'}}>{leg.pct}</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -639,9 +1916,12 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                   <table className="report-table">
                     <thead><tr><th>Party Name</th><th style={{textAlign:'right'}}>Orders</th></tr></thead>
                     <tbody>
-                      {[{name:'SHREE MEDICAL STORE',count:'08'},{name:'JANATA MEDICAL HALL',count:'06'},{name:'NEW LIFE MEDICALS',count:'05'},{name:'MAA DURGA MEDICAL',count:'04'},{name:'SAI MEDICAL HALL',count:'03'}].map((row, idx) => (
+                      {topParties.map((row, idx) => (
                         <tr key={idx}><td>{row.name}</td><td style={{textAlign:'right',color:'#0d47a1'}}>{row.count}</td></tr>
                       ))}
+                      {topParties.length === 0 && (
+                        <tr><td colSpan="2" style={{textAlign:'center',color:'#94a3b8'}}>No orders recorded in range</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -650,20 +1930,27 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
 
             <div className="charts-row-3">
               <div className="report-section-card">
-                <h3 className="section-title">Orders Submitted (Details)</h3>
+                <h3 className="section-title">{getSubTabTitle()}</h3>
                 <div className="table-container">
                   <table className="report-table">
                     <thead><tr><th>Order ID</th><th>Order Date</th><th>Party Name</th><th>Status</th><th style={{textAlign:'right'}}>Amount</th></tr></thead>
                     <tbody>
-                      {detailsData.map((row, idx) => (
-                        <tr key={idx}>
-                          <td style={{color:'#0d47a1'}}>{row.id}</td>
-                          <td>{row.date}<span style={{color:'#94a3b8',fontSize:'0.65rem',display:'block',marginTop:'2px'}}>{row.time}</span></td>
-                          <td>{row.party}</td>
-                          <td><span className="chip-status" style={{backgroundColor:row.statusBg,color:row.statusColor}}>{row.status}</span></td>
-                          <td style={{textAlign:'right'}}>{row.amount}</td>
-                        </tr>
-                      ))}
+                      {subTabOrders.map((row, idx) => {
+                        const statusColors = getStatusColorAndBg(row.status);
+                        const amt = calculateOrderAmount(row);
+                        return (
+                          <tr key={idx}>
+                            <td style={{color:'#0d47a1', fontWeight: 800}}>{getCleanOrderNo(row.orderNo, row.id)}</td>
+                            <td>{row.date}<span style={{color:'#94a3b8',fontSize:'0.65rem',display:'block',marginTop:'2px'}}>{row.time}</span></td>
+                            <td>{row.partyName}</td>
+                            <td><span className="chip-status" style={{backgroundColor:statusColors.bg,color:statusColors.color}}>{row.status}</span></td>
+                            <td style={{textAlign:'right', fontWeight: 800}}>₹ {amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          </tr>
+                        );
+                      })}
+                      {subTabOrders.length === 0 && (
+                        <tr><td colSpan="5" style={{textAlign:'center',color:'#94a3b8'}}>No matching records found</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -684,9 +1971,39 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                         <ComposableMap projection="geoMercator" width={300} height={260} style={{width:'100%',height:'100%',maxWidth:'100%',maxHeight:'100%'}} projectionConfig={{center:st.center,scale:st.scale}}>
                           <Geographies geography={`https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/${st.slug}.geojson`}>
                             {({ geographies }) =>
-                              geographies.map((geo, i) => (
-                                <Geography key={geo.rsmKey} geography={geo} fill={['#93c5fd','#2563eb','#1e3a8a','#bfdbfe','#2563eb','#bfdbfe','#93c5fd','#1e3a8a','#93c5fd','#bfdbfe','#2563eb','#bfdbfe'][i % 12]} stroke="#ffffff" strokeWidth={0.6} style={{default:{outline:'none'},hover:{fill:'#d32f2f',outline:'none'},pressed:{outline:'none'}}} />
-                              ))
+                              geographies.map((geo) => {
+                                const distName = geo.properties.district || '';
+                                const count = getDistrictCountMr(distName);
+                                const fill = getColorForCount(count);
+                                return (
+                                  <Geography 
+                                    key={geo.rsmKey} 
+                                    geography={geo} 
+                                    fill={fill} 
+                                    stroke="#ffffff" 
+                                    strokeWidth={0.6} 
+                                    style={{
+                                      default: { outline: 'none' },
+                                      hover: { fill: '#d32f2f', outline: 'none', cursor: 'pointer' },
+                                      pressed: { outline: 'none' }
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      setTooltipContent({
+                                        name: distName,
+                                        count,
+                                        x: e.clientX,
+                                        y: e.clientY
+                                      });
+                                    }}
+                                    onMouseMove={(e) => {
+                                      setTooltipContent(prev => prev ? { ...prev, x: e.clientX, y: e.clientY } : null);
+                                    }}
+                                    onMouseLeave={() => {
+                                      setTooltipContent(null);
+                                    }}
+                                  />
+                                );
+                              })
                             }
                           </Geographies>
                         </ComposableMap>
@@ -694,13 +2011,26 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     })()}
                   </div>
                   <div className="map-legend">
-                    {[{label:'201 - 300',color:'#1e3a8a'},{label:'101 - 200',color:'#2563eb'},{label:'51 - 100',color:'#93c5fd'},{label:'1 - 50',color:'#bfdbfe'},{label:'0',color:'#e2e8f0'}].map(leg => (
+                    {legendItems.map(leg => (
                       <div className="legend-item" key={leg.label}>
                         <div className="legend-color" style={{backgroundColor:leg.color}} />
                         <span className="legend-text">{leg.label}</span>
                       </div>
                     ))}
                   </div>
+                </div>
+                <div className="table-container" style={{marginTop:'8px'}}>
+                  <table className="report-table">
+                    <thead><tr><th>Territory</th><th style={{textAlign:'right'}}>Orders</th></tr></thead>
+                    <tbody>
+                      {mrTerritoryData.map((row, idx) => (
+                        <tr key={idx}><td>{row.t}</td><td style={{textAlign:'right',color:'#0d47a1'}}>{row.o}</td></tr>
+                      ))}
+                      {mrTerritoryData.length === 0 && (
+                        <tr><td colSpan="2" style={{textAlign:'center',color:'#94a3b8'}}>No territory records in range</td></tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
@@ -713,26 +2043,18 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                   </div>
                 </div>
                 <div style={{width:'100%',flexGrow:1,height:'140px'}}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={[
-                        { name: '14 May', val: 7 },
-                        { name: '15 May', val: 9 },
-                        { name: '16 May', val: 8 },
-                        { name: '17 May', val: 10 },
-                        { name: '18 May', val: 12 },
-                        { name: '19 May', val: 18 },
-                        { name: '20 May', val: 15 },
-                      ]} margin={{top:15,right:5,bottom:15,left:20}}>
-                        <CartesianGrid vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize:9,fill:'#94a3b8',fontWeight:700}} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fontSize:9,fill:'#94a3b8',fontWeight:700}} domain={[0,20]} ticks={[0,5,10,15,20]} />
-                        <Bar dataKey="val" radius={[10,10,0,0]} fill="#1e73be" maxBarSize={20}>
-                          <LabelList dataKey="val" position="top" style={{fontSize:11,fill:'#1e293b',fontWeight:800}} />
-                        </Bar>
-                        <Tooltip cursor={{fill:'rgba(0,0,0,0.03)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={mrDayWiseBarData} margin={{top:15,right:5,bottom:15,left:20}}>
+                      <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize:9,fill:'#94a3b8',fontWeight:700}} />
+                      <YAxis axisLine={false} tickLine={false} tick={{fontSize:9,fill:'#94a3b8',fontWeight:700}} />
+                      <Bar dataKey="val" radius={[10,10,0,0]} fill="#1e73be" maxBarSize={20}>
+                        <LabelList dataKey="val" position="top" style={{fontSize:11,fill:'#1e293b',fontWeight:800}} />
+                      </Bar>
+                      <Tooltip cursor={{fill:'rgba(0,0,0,0.03)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
           </>

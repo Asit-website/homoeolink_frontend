@@ -5,6 +5,8 @@ import Sidebar from '../components/Sidebar';
 import PartyList from './PartyList';
 import PlaceOrder from './PlaceOrder';
 import Payments from './Payments';
+import MyOrders from './MyOrders';
+import MyPayments from './MyPayments';
 import {
   Box,
   Typography,
@@ -28,7 +30,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import HeadphonesIcon from '@mui/icons-material/Headphones';
 import LockIcon from '@mui/icons-material/Lock';
 
-const MrDashboard = ({ userId, onLogout }) => {
+const MrDashboard = ({ userId, userName, onLogout }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -36,6 +38,8 @@ const MrDashboard = ({ userId, onLogout }) => {
   const getTabFromPath = (pathname) => {
     if (pathname.includes('/place-order')) return 'place_order';
     if (pathname.includes('/party-list')) return 'party_list';
+    if (pathname.includes('/my-orders')) return 'my_orders';
+    if (pathname.includes('/my-payments')) return 'my_payments';
     if (pathname.includes('/payments')) return 'payments';
     return 'dashboard';
   };
@@ -46,6 +50,8 @@ const MrDashboard = ({ userId, onLogout }) => {
       dashboard: '/mr/dashboard',
       place_order: '/mr/place-order',
       party_list: '/mr/party-list',
+      my_orders: '/mr/my-orders',
+      my_payments: '/mr/my-payments',
       payments: '/mr/payments',
     };
     navigate(pathMap[tabId] || '/mr/dashboard');
@@ -84,7 +90,7 @@ const MrDashboard = ({ userId, onLogout }) => {
   });
 
   const mrCode = userId || 'MR1258';
-  const mrName = userId === 'MR1258' ? 'Asit Mandal' : userId;
+  const mrName = userName || (userId === 'MR1258' ? 'Asit Mandal' : userId);
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -102,6 +108,7 @@ const MrDashboard = ({ userId, onLogout }) => {
   // Callback when a party is clicked and Log Visit is triggered
   const handleSelectPartyForOrder = (party, mode = 'order') => {
     setPartyDetails({
+      id: party.id,
       name: party.name,
       code: party.code,
       address: party.address,
@@ -534,7 +541,24 @@ const MrDashboard = ({ userId, onLogout }) => {
             <PlaceOrder 
               partyDetails={partyDetails}
               setActiveTab={navigateTab}
+              mrName={mrName}
+              mrCode={mrCode}
+              backTab="my_orders"
             />
+          )}
+
+          {/* ========================================================================= */}
+          {/* 3b. MY ORDERS VIEW TAB */}
+          {/* ========================================================================= */}
+          {activeTab === 'my_orders' && (
+            <MyOrders mrCode={mrCode} />
+          )}
+
+          {/* ========================================================================= */}
+          {/* 3c. MY PAYMENTS VIEW TAB */}
+          {/* ========================================================================= */}
+          {activeTab === 'my_payments' && (
+            <MyPayments mrCode={mrCode} />
           )}
 
           {/* ========================================================================= */}
@@ -544,6 +568,9 @@ const MrDashboard = ({ userId, onLogout }) => {
             <Payments 
               partyDetails={partyDetails}
               setActiveTab={navigateTab}
+              mrName={mrName}
+              mrCode={mrCode}
+              redirectTab="my_payments"
             />
           )}
 

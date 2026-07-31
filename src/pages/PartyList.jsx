@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from '../config';
 import {
   Box,
   Typography,
@@ -19,7 +20,10 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  InputAdornment
+  InputAdornment,
+  Menu,
+  MenuItem,
+  Chip
 } from '@mui/material';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import PersonIcon from '@mui/icons-material/Person';
@@ -28,31 +32,70 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import PaymentIcon from '@mui/icons-material/Payment';
+import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
 
-const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty }) => {
-  // Party list dataset
-  const parties = [
-    { id: 1,  name: 'SHREE MEDICAL STORE',    code: 'P0001', address: 'Exhibition Road, Patna, Bihar - 800001',          area: 'Patna',         phone: '9876543210', email: 'shree@medicalstore.com',   outstanding: '₹ 12,450.00', lastOrder: '24 May 2025' },
-    { id: 2,  name: 'ROYAL PHARMA',            code: 'P0002', address: 'Station Road, Muzaffarpur, Bihar - 842001',        area: 'Muzaffarpur',   phone: '9988776655', email: 'royal@pharma.com',           outstanding: '₹ 8,120.00',  lastOrder: '18 May 2025' },
-    { id: 3,  name: 'APEX MEDICINES',          code: 'P0003', address: 'GB Road, Gaya, Bihar - 823001',                   area: 'Gaya',          phone: '8877665544', email: 'apex@medicines.com',         outstanding: '₹ 0.00',      lastOrder: '12 May 2025' },
-    { id: 4,  name: 'JAI DURGA MEDICALS',      code: 'P0004', address: 'Khalifa Bagh, Bhagalpur, Bihar - 812002',         area: 'Bhagalpur',     phone: '7766554433', email: 'jaidurga@med.com',          outstanding: '₹ 18,900.00', lastOrder: '26 May 2025' },
-    { id: 5,  name: 'SHIVAM DRUG HOUSE',       code: 'P0005', address: 'Main Market, Darbhanga, Bihar - 846001',          area: 'Darbhanga',     phone: '9123456780', email: 'shivam@drughouse.com',       outstanding: '₹ 5,300.00',  lastOrder: '10 May 2025' },
-    { id: 6,  name: 'LIFE CARE PHARMACY',      code: 'P0006', address: 'Civil Lines, Motihari, Bihar - 845401',           area: 'Motihari',      phone: '9234567801', email: 'lifecare@pharmacy.com',      outstanding: '₹ 2,750.00',  lastOrder: '05 May 2025' },
-    { id: 7,  name: 'JANATA MEDICAL HALL',     code: 'P0007', address: 'Kacheri Road, Arrah, Bihar - 802301',             area: 'Arrah',         phone: '9345678912', email: 'janata@medical.com',         outstanding: '₹ 9,640.00',  lastOrder: '22 May 2025' },
-    { id: 8,  name: 'SAI MEDICAL STORE',       code: 'P0008', address: 'Hospital Road, Sitamarhi, Bihar - 843302',        area: 'Sitamarhi',     phone: '9456789023', email: 'sai@medstore.com',           outstanding: '₹ 1,100.00',  lastOrder: '15 May 2025' },
-    { id: 9,  name: 'NEW LIFE MEDICALS',       code: 'P0009', address: 'Thana Road, Begusarai, Bihar - 851101',           area: 'Begusarai',     phone: '9567890134', email: 'newlife@medicals.com',       outstanding: '₹ 14,200.00', lastOrder: '27 May 2025' },
-    { id: 10, name: 'GUPTA MEDICAL STORE',     code: 'P0010', address: 'Market Road, Samastipur, Bihar - 848101',         area: 'Samastipur',    phone: '9678901245', email: 'gupta@medical.com',          outstanding: '₹ 3,800.00',  lastOrder: '02 May 2025' },
-    { id: 11, name: 'MAA DURGA MEDICAL',       code: 'P0011', address: 'Bus Stand Road, Hajipur, Bihar - 844101',         area: 'Hajipur',       phone: '9789012356', email: 'maadurga@medical.com',       outstanding: '₹ 7,500.00',  lastOrder: '19 May 2025' },
-    { id: 12, name: 'ASHIRWAD MEDICALS',       code: 'P0012', address: 'College Road, Chapra, Bihar - 841301',            area: 'Chapra',        phone: '9890123467', email: 'ashirwad@medicals.com',      outstanding: '₹ 0.00',      lastOrder: '08 May 2025' },
-    { id: 13, name: 'PAWAN DRUG AGENCY',       code: 'P0013', address: 'Gandhi Nagar, Purnia, Bihar - 854301',            area: 'Purnia',        phone: '9901234578', email: 'pawan@drugagency.com',       outstanding: '₹ 21,000.00', lastOrder: '29 May 2025' },
-    { id: 14, name: 'KRISHNA PHARMA',          code: 'P0014', address: 'Station Road, Nalanda, Bihar - 803101',           area: 'Nalanda',       phone: '9012345689', email: 'krishna@pharma.com',         outstanding: '₹ 6,700.00',  lastOrder: '14 May 2025' },
-    { id: 15, name: 'RAMA MEDICALS',           code: 'P0015', address: 'NH-83, Jehanabad, Bihar - 804417',                area: 'Jehanabad',     phone: '8901234590', email: 'rama@medicals.com',          outstanding: '₹ 4,250.00',  lastOrder: '11 May 2025' },
-    { id: 16, name: 'SUNRISE PHARMACY',        code: 'P0016', address: 'Main Road, Buxar, Bihar - 802101',                area: 'Buxar',         phone: '8812345601', email: 'sunrise@pharmacy.com',       outstanding: '₹ 11,800.00', lastOrder: '25 May 2025' },
-    { id: 17, name: 'HEALTH PLUS MEDICALS',    code: 'P0017', address: 'Thana Chowk, Katihar, Bihar - 854105',           area: 'Katihar',       phone: '8723456712', email: 'healthplus@medicals.com',     outstanding: '₹ 0.00',      lastOrder: '17 May 2025' },
-    { id: 18, name: 'CITY MEDICAL CENTRE',     code: 'P0018', address: 'Hanuman Nagar, Kishanganj, Bihar - 855107',       area: 'Kishanganj',    phone: '8634567823', email: 'city@medicalcentre.com',      outstanding: '₹ 9,320.00',  lastOrder: '03 May 2025' },
-    { id: 19, name: 'BALAJI DRUG STORE',       code: 'P0019', address: 'Lakhibagh, Supaul, Bihar - 852131',               area: 'Supaul',        phone: '8545678934', email: 'balaji@drugstore.com',        outstanding: '₹ 2,100.00',  lastOrder: '20 May 2025' },
-    { id: 20, name: 'MAHADEV MEDICALS',        code: 'P0020', address: 'Bypass Road, Madhubani, Bihar - 847211',          area: 'Madhubani',     phone: '8456789045', email: 'mahadev@medicals.com',        outstanding: '₹ 16,500.00', lastOrder: '28 May 2025' },
-  ];
+const WarningIconSvg = () => (
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+    <line x1="12" y1="9" x2="12" y2="13"></line>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  </svg>
+);
+
+const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, formattedDay, onSelectParty, isAdmin, isMasterAdmin, onAddPartyClick, onEditPartyClick, onDeletePartyClick, userRole }) => {
+  const [backendParties, setBackendParties] = useState(null);
+  const [partiesLoading, setPartiesLoading] = useState(false);
+
+  useEffect(() => {
+    if (!propParties) {
+      setPartiesLoading(true);
+      const fetchBackendParties = async () => {
+        try {
+          const response = await fetch(`${API_BASE_URL}/api/parties`);
+          if (response.ok) {
+            const data = await response.json();
+            setBackendParties(data);
+          }
+        } catch (error) {
+          console.error('Error fetching parties in PartyList:', error);
+        } finally {
+          setPartiesLoading(false);
+        }
+      };
+      fetchBackendParties();
+    }
+  }, [propParties]);
+
+  const parties = propParties || backendParties || [];
+
+  const isMrPortal = !isAdmin && !isMasterAdmin && userRole !== 'order_processing' && userRole !== 'payment_management' && userRole !== 'Payment' && userRole !== 'Order';
+  const shouldFilterByMr = isMrPortal || userRole === 'Order' || userRole === 'Payment';
+
+  const doesPartyBelongToMr = (party, mrName, mrCode) => {
+    if (!mrName && !mrCode) return true;
+    
+    const partyMr = (party.mrName || '').toLowerCase();
+    const searchName = (mrName || '').toLowerCase();
+    const searchCode = (mrCode || '').toLowerCase();
+    
+    const cleanSearchName = searchName.replace(/^mr\s+/i, '').trim();
+    const cleanPartyMr = partyMr.replace(/^mr\s+/i, '').trim();
+    
+    if (searchCode && cleanPartyMr.includes(searchCode)) return true;
+    if (cleanSearchName && cleanPartyMr.includes(cleanSearchName)) return true;
+    
+    const bracketMatch = partyMr.match(/\(([^)]+)\)/);
+    if (bracketMatch) {
+      const extractedCode = bracketMatch[1].trim().toLowerCase();
+      if (searchCode && (extractedCode.includes(searchCode) || searchCode.includes(extractedCode))) return true;
+      if (cleanSearchName && (extractedCode.includes(cleanSearchName) || cleanSearchName.includes(extractedCode))) return true;
+    }
+    
+    if (cleanSearchName && cleanPartyMr.startsWith(cleanSearchName)) return true;
+    
+    return false;
+  };
 
   const ITEMS_PER_PAGE = 10;
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,9 +103,15 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
   const [selectedParty, setSelectedParty] = useState(null);
   const [showActionDialog, setShowActionDialog] = useState(false);
   const [showDetailsDialog, setShowDetailsDialog] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [partyToDelete, setPartyToDelete] = useState(null);
+  const [anchorEl, setAnchorEl] = useState(null);
+  const [selectedMrFilter, setSelectedMrFilter] = useState('');
 
+  const uniqueMRs = Array.from(new Set(parties.map(p => p.mrName).filter(Boolean)));
 
   const handlePartySelect = (party) => {
+    if (userRole === 'order_processing') return; // View only, no actions
     setSelectedParty(party);
     setShowActionDialog(true);
   };
@@ -72,10 +121,15 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
     setShowActionDialog(false);
   };
 
-  const filteredParties = parties.filter(p => 
-    p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    p.code.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredParties = parties.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          p.code.toLowerCase().includes(searchQuery.toLowerCase());
+    if (shouldFilterByMr) {
+      return matchesSearch && doesPartyBelongToMr(p, mrName, mrCode);
+    }
+    const matchesMr = selectedMrFilter ? p.mrName === selectedMrFilter : true;
+    return matchesSearch && matchesMr;
+  });
 
   const totalPages = Math.ceil(filteredParties.length / ITEMS_PER_PAGE);
   const paginatedParties = filteredParties.slice(
@@ -117,7 +171,7 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
                     {mrName}
                   </Typography>
                   <Typography variant="caption" sx={{ bgcolor: 'rgba(255,255,255,0.15)', px: 1, py: 0.2, borderRadius: 1, mt: 0.5, display: 'inline-block', fontWeight: 700, fontSize: '0.68rem' }}>
-                    MR Code: {mrCode}
+                    {userRole ? `Role: ${userRole}` : `MR Code: ${mrCode}`}
                   </Typography>
                 </Box>
               </Box>
@@ -200,27 +254,114 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
         />
 
         {/* Filter button */}
-        <Button
-          variant="outlined"
-          startIcon={<FilterListIcon />}
-          sx={{ 
-            color: '#4a5568', 
-            borderColor: '#cbd5e1', 
-            borderRadius: 2,
-            textTransform: 'none',
-            fontWeight: 700,
-            fontSize: '0.85rem',
-            py: 1,
-            px: 2,
-            '&:hover': {
-              borderColor: '#94a3b8',
-              bgcolor: '#f8fafc'
+        {!isMrPortal && (
+          <Button
+            variant="outlined"
+            startIcon={<FilterListIcon />}
+            onClick={(e) => setAnchorEl(e.currentTarget)}
+            sx={{ 
+              color: selectedMrFilter ? '#b71c1c' : '#4a5568', 
+              borderColor: selectedMrFilter ? '#b71c1c' : '#cbd5e1', 
+              borderRadius: 2,
+              textTransform: 'none',
+              fontWeight: 750,
+              fontSize: '0.85rem',
+              py: 1,
+              px: 2,
+              '&:hover': {
+                borderColor: '#b71c1c',
+                bgcolor: '#f8fafc'
+              }
+            }}
+          >
+            {selectedMrFilter ? 'Filtered' : 'Filter'}
+          </Button>
+        )}
+
+        {/* Filter dropdown menu */}
+        <Menu
+          anchorEl={anchorEl}
+          open={Boolean(anchorEl)}
+          onClose={() => setAnchorEl(null)}
+          PaperProps={{
+            sx: {
+              borderRadius: 2.5,
+              mt: 1.5,
+              minWidth: 200,
+              boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.05)'
             }
           }}
         >
-          Filter
-        </Button>
+          <MenuItem 
+            onClick={() => { setSelectedMrFilter(''); setAnchorEl(null); setCurrentPage(1); }}
+            selected={!selectedMrFilter}
+            sx={{ fontSize: '0.82rem', fontWeight: 650, py: 1.2 }}
+          >
+            All MRs (Clear Filter)
+          </MenuItem>
+          {uniqueMRs.map((mrName) => (
+            <MenuItem 
+              key={mrName} 
+              onClick={() => { setSelectedMrFilter(mrName); setAnchorEl(null); setCurrentPage(1); }}
+              selected={selectedMrFilter === mrName}
+              sx={{ fontSize: '0.82rem', fontWeight: 700, py: 1.2 }}
+            >
+              {mrName}
+            </MenuItem>
+          ))}
+        </Menu>
+
+        {/* Add Party button for Admin only */}
+        {isAdmin && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={onAddPartyClick}
+            sx={{ 
+              bgcolor: '#b71c1c', 
+              color: 'white', 
+              borderRadius: 2,
+              textTransform: 'none',
+              fontWeight: 800,
+              fontSize: '0.85rem',
+              py: 1,
+              px: 2.5,
+              '&:hover': {
+                bgcolor: '#8f1414'
+              }
+            }}
+          >
+            Add Party
+          </Button>
+        )}
       </Box>
+
+      {/* Active Filter Chips */}
+      {selectedMrFilter && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, ml: 1 }}>
+          <Typography variant="body2" sx={{ fontWeight: 800, color: '#64748b', fontSize: '0.78rem' }}>
+            Active Filter:
+          </Typography>
+          <Chip 
+            label={`MR: ${selectedMrFilter}`}
+            onDelete={() => { setSelectedMrFilter(''); setCurrentPage(1); }}
+            sx={{ 
+              bgcolor: '#fee2e2', 
+              color: '#b71c1c', 
+              fontWeight: 800, 
+              fontSize: '0.75rem',
+              '& .MuiChip-deleteIcon': {
+                color: '#b71c1c',
+                opacity: 0.8,
+                '&:hover': {
+                  color: '#b71c1c',
+                  opacity: 1
+                }
+              }
+            }}
+          />
+        </Box>
+      )}
 
       {/* PARTY DATA TABLE */}
       <TableContainer component={Paper} sx={{ borderRadius: 3.5, border: '1px solid #e2e8f0', boxShadow: 'none', overflow: 'hidden' }}>
@@ -228,7 +369,9 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
           <TableHead sx={{ bgcolor: '#b71c1c' }}>
             <TableRow>
               <TableCell sx={{ fontWeight: 800, color: 'white', fontSize: '0.92rem', py: 2.2, pl: 3 }}>Party Name</TableCell>
-              <TableCell sx={{ fontWeight: 800, color: 'white', fontSize: '0.92rem', py: 2.2, width: '30%', pr: 3 }}>Area</TableCell>
+              <TableCell sx={{ fontWeight: 800, color: 'white', fontSize: '0.92rem', py: 2.2 }}>MR Name</TableCell>
+              <TableCell sx={{ fontWeight: 800, color: 'white', fontSize: '0.92rem', py: 2.2, width: isAdmin ? '20%' : '25%', pr: isAdmin ? 0 : 3 }}>Area</TableCell>
+              {isAdmin && <TableCell sx={{ fontWeight: 800, color: 'white', fontSize: '0.92rem', py: 2.2, textAlign: 'center', pr: 3, width: '10%' }}>Action</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -251,15 +394,73 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
                     Code: {party.code} | Address: {party.address}
                   </Typography>
                 </TableCell>
-                <TableCell sx={{ py: 2, pr: 3, fontWeight: 700, color: '#4a5568' }}>
+                <TableCell sx={{ py: 2, fontWeight: 700, color: '#4a5568' }}>
+                  {party.mrName || 'MR RAHUL KUMAR (MR1258)'}
+                </TableCell>
+                <TableCell sx={{ py: 2, pr: isAdmin ? 0 : 3, fontWeight: 700, color: '#4a5568' }}>
                   {party.area}
                 </TableCell>
+                {isAdmin && (
+                  <TableCell sx={{ py: 2, pr: 3, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => onEditPartyClick(party)}
+                        sx={{ 
+                          borderColor: '#cbd5e1', 
+                          color: '#b71c1c', 
+                          minWidth: 'auto', 
+                          px: 1.5,
+                          py: 0.5,
+                          borderRadius: 1.5,
+                          textTransform: 'none',
+                          fontWeight: 700,
+                          fontSize: '0.75rem',
+                          '&:hover': {
+                            bgcolor: '#fff5f5',
+                            borderColor: '#b71c1c'
+                          }
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      {isMasterAdmin && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => {
+                            setPartyToDelete(party);
+                            setDeleteConfirmOpen(true);
+                          }}
+                          sx={{ 
+                            borderColor: '#fee2e2', 
+                            color: '#dc2626', 
+                            minWidth: 'auto', 
+                            px: 1.5,
+                            py: 0.5,
+                            borderRadius: 1.5,
+                            textTransform: 'none',
+                            fontWeight: 700,
+                            fontSize: '0.75rem',
+                            '&:hover': {
+                              bgcolor: '#fef2f2',
+                              borderColor: '#ef4444'
+                            }
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </Box>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
             {filteredParties.length === 0 && (
               <TableRow>
-                <TableCell colSpan={2} sx={{ py: 5, textAlign: 'center', color: '#94a3b8', fontWeight: 600 }}>
-                  No parties found matching the search.
+                <TableCell colSpan={isAdmin ? 4 : 3} sx={{ py: 5, textAlign: 'center', color: '#94a3b8', fontWeight: 600 }}>
+                  {partiesLoading ? 'Loading parties...' : 'No parties found. Add a new party to get started.'}
                 </TableCell>
               </TableRow>
             )}
@@ -338,6 +539,69 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
         </Box>
       )}
 
+      {/* ─── CUSTOM DELETE CONFIRMATION DIALOG ─── */}
+      <Dialog
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 3.5, p: 2 } }}
+      >
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 2, pt: 1 }}>
+          <Box sx={{ bgcolor: '#fef2f2', p: 2, borderRadius: '50%', display: 'inline-flex' }}>
+            <WarningIconSvg />
+          </Box>
+          <Box>
+            <Typography variant="h6" sx={{ fontWeight: 850, color: '#1e293b', mb: 1, fontSize: '1.1rem' }}>
+              Delete Party Profile?
+            </Typography>
+            <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600, px: 2, lineHeight: 1.5 }}>
+              Are you sure you want to permanently delete <strong>{partyToDelete?.name}</strong>? This will remove all associated customer data.
+            </Typography>
+          </Box>
+        </Box>
+        <DialogActions sx={{ justifyContent: 'center', gap: 1.5, mt: 3, pb: 1 }}>
+          <Button
+            onClick={() => setDeleteConfirmOpen(false)}
+            sx={{
+              bgcolor: '#f1f5f9',
+              color: '#475569',
+              fontWeight: 700,
+              px: 3,
+              py: 0.8,
+              borderRadius: 2,
+              textTransform: 'none',
+              fontSize: '0.8rem',
+              '&:hover': { bgcolor: '#e2e8f0' }
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              if (partyToDelete) {
+                onDeletePartyClick(partyToDelete);
+              }
+              setDeleteConfirmOpen(false);
+              setPartyToDelete(null);
+            }}
+            sx={{
+              bgcolor: '#dc2626',
+              color: '#ffffff',
+              fontWeight: 700,
+              px: 3,
+              py: 0.8,
+              borderRadius: 2,
+              textTransform: 'none',
+              fontSize: '0.8rem',
+              '&:hover': { bgcolor: '#b91c1c' }
+            }}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {/* -------------------- 1. PARTY ACTION DIALOG -------------------- */}
       <Dialog 
         open={showActionDialog} 
@@ -389,73 +653,77 @@ const PartyList = ({ mrName, mrCode, formattedDate, formattedDay, onSelectParty 
               </Box>
             </Box>
 
-            {/* Option 2: Log Visit - Create Order */}
-            <Box 
-              onClick={() => {
-                onSelectParty(selectedParty, 'order');
-                setShowActionDialog(false);
-              }}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid #e2e8f0',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 2,
-                transition: 'all 0.2s ease',
-                '&:hover': {
-                  bgcolor: '#fff5f5',
-                  borderColor: '#fca5a5'
-                }
-              }}
-            >
-              <Box sx={{ bgcolor: 'rgba(211, 47, 47, 0.08)', color: '#d32f2f', p: 1.2, borderRadius: 2 }}>
-                <AssignmentIcon sx={{ fontSize: 24 }} />
+            {/* Option 2: Log Visit - Create Order — hidden for Payment Management role */}
+            {userRole !== 'Payment' && (
+              <Box 
+                onClick={() => {
+                  onSelectParty(selectedParty, 'order');
+                  setShowActionDialog(false);
+                }}
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  border: '1px solid #e2e8f0',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  transition: 'all 0.2s ease',
+                  '&:hover': {
+                    bgcolor: '#fff5f5',
+                    borderColor: '#fca5a5'
+                  }
+                }}
+              >
+                <Box sx={{ bgcolor: 'rgba(211, 47, 47, 0.08)', color: '#d32f2f', p: 1.2, borderRadius: 2 }}>
+                  <AssignmentIcon sx={{ fontSize: 24 }} />
+                </Box>
+                <Box>
+                  <Typography variant="body2" sx={{ fontWeight: 800, color: '#d32f2f' }}>
+                    2. Log Visit - Create Order
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                    (place new order for this party)
+                  </Typography>
+                </Box>
               </Box>
-              <Box>
-                <Typography variant="body2" sx={{ fontWeight: 800, color: '#d32f2f' }}>
-                  2. Log Visit - Create Order
-                </Typography>
-                <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
-                  (place new order for this party)
-                </Typography>
-              </Box>
-            </Box>
+            )}
 
-            {/* Option 3: Log Visit - Record Payment */}
-            <Box 
-              onClick={() => {
-                onSelectParty(selectedParty, 'payment');
-                setShowActionDialog(false);
-              }}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid #e2e8f0',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 2,
-                transition: 'all 0.2s ease',
-                '&:hover': {
-                  bgcolor: '#faf5ff',
-                  borderColor: '#d8b4fe'
-                }
-              }}
-            >
-              <Box sx={{ bgcolor: 'rgba(139, 92, 246, 0.08)', color: '#8b5cf6', p: 1.2, borderRadius: 2 }}>
-                <PaymentIcon sx={{ fontSize: 24 }} />
+            {/* Option 3: Log Visit - Record Payment — hidden for Order placement flow */}
+            {userRole !== 'Order' && (
+              <Box 
+                onClick={() => {
+                  onSelectParty(selectedParty, 'payment');
+                  setShowActionDialog(false);
+                }}
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  border: '1px solid #e2e8f0',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  transition: 'all 0.2s ease',
+                  '&:hover': {
+                    bgcolor: '#faf5ff',
+                    borderColor: '#d8b4fe'
+                  }
+                }}
+              >
+                <Box sx={{ bgcolor: 'rgba(139, 92, 246, 0.08)', color: '#8b5cf6', p: 1.2, borderRadius: 2 }}>
+                  <PaymentIcon sx={{ fontSize: 24 }} />
+                </Box>
+                <Box>
+                  <Typography variant="body2" sx={{ fontWeight: 800, color: '#8b5cf6' }}>
+                      {userRole === 'Payment' ? '2' : '3'}. Log Visit - Record Payment
+                    </Typography>
+                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                    (submit payment receipt for this party)
+                  </Typography>
+                </Box>
               </Box>
-              <Box>
-                <Typography variant="body2" sx={{ fontWeight: 800, color: '#8b5cf6' }}>
-                  3. Log Visit - Record Payment
-                </Typography>
-                <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
-                  (submit payment receipt for this party)
-                </Typography>
-              </Box>
-            </Box>
+            )}
 
           </Box>
         </DialogContent>

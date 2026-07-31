@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from '../config';
 import {
   Box,
   Typography,
@@ -8,6 +9,12 @@ import {
   Button,
   IconButton,
   Select,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Autocomplete,
+  Menu,
   MenuItem,
   TextField,
   Table,
@@ -27,7 +34,6 @@ import {
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs from 'dayjs';
 
-// Icons
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
@@ -42,10 +48,50 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 
 import prescriptionImg from '../assets/prescription.png';
+const mockItemsByOrder = {
+  'SCDORD001': [
+    { category: 'Dilution', item: 'Bryonia', remarks: '5 pills tid', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 2 },
+    { category: 'Dilution', item: 'Aconite', remarks: '5 pills bid', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 1 },
+    { category: 'Dilution', item: 'Belladonna', remarks: '5 pills tid', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 3 },
+    { category: 'Dilution', item: 'Lycopodium', remarks: '5 pills daily', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 1 },
+    { category: 'Dilution', item: 'Arnica M.', remarks: '5 pills as needed', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 2 },
+  ],
+  'SCDORD002': [
+    { category: 'Mother Tincture', item: 'Thuja Occ.', remarks: 'Apply locally', bio: '-', dilution: '-', mt: 'Q', packingSize: '100 ml', quantity: 1 },
+    { category: 'Mother Tincture', item: 'Calendula Off.', remarks: 'Clean wound', bio: '-', dilution: '-', mt: 'Q', packingSize: '30 ml', quantity: 2 }
+  ],
+  'SCDORD003': [
+    { category: 'Biochemic', item: 'Calcarea Fluor.', remarks: '4 tablets 4 times a day', bio: '6x', dilution: '-', mt: '-', packingSize: '25 GM', quantity: 4 },
+  ],
+  'SCDORD004': [
+    { category: 'Dilution', item: 'Nux Vomica', remarks: 'At bedtime', bio: '-', dilution: '200C', mt: '-', packingSize: '30 ml', quantity: 1 }
+  ],
+  'SCDORD005': [
+    { category: 'Mother Tincture', item: 'Berberis Aq.', remarks: '10 drops twice daily', bio: '-', dilution: '-', mt: 'Q', packingSize: '30 ml', quantity: 2 }
+  ],
+  'SCDORD006': [
+    { category: 'Dilution', item: 'Sulphur', remarks: 'Early morning empty stomach', bio: '-', dilution: '1M', mt: '-', packingSize: '30 ml', quantity: 1 }
+  ],
+  'SCDORD007': [
+    { category: 'Dilution', item: 'Gelsemium', remarks: '3 times daily', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 2 },
+    { category: 'Mother Tincture', item: 'Echinacea', remarks: '15 drops twice daily', bio: '-', dilution: '-', mt: 'Q', packingSize: '100 ml', quantity: 1 }
+  ],
+  'SCDORD008': [
+    { category: 'Mother Tincture', item: 'Passiflora Inc.', remarks: '30 drops at night', bio: '-', dilution: '-', mt: 'Q', packingSize: '100 ml', quantity: 1 }
+  ],
+  'SCDORD009': [
+    { category: 'Dilution', item: 'Rhus Tox', remarks: 'Pain relief', bio: '-', dilution: '200C', mt: '-', packingSize: '30 ml', quantity: 2 }
+  ],
+  'SCDORD010': [
+    { category: 'Dilution', item: 'Arsenicum Alb.', remarks: '3 times daily', bio: '-', dilution: '30C', mt: '-', packingSize: '30 ml', quantity: 3 }
+  ]
+};
 
-const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
+const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, onBack }) => {
   // Determine active order (fallback to first order if none selected)
   const activeOrder = selectedOrder || orders[0] || {
     id: 'SCDORD001',
@@ -57,28 +103,509 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
     city: 'Patna, Bihar',
     status: 'Pending'
   };
+  const baseId = activeOrder.id.split('/')[0];
+  const getOrderItemsArray = () => {
+    if (Array.isArray(activeOrder.items)) return activeOrder.items;
+    const mock = mockItemsByOrder[baseId];
+    if (Array.isArray(mock)) return mock;
+    const defaultMock = mockItemsByOrder['SCDORD001'];
+    if (Array.isArray(defaultMock)) return defaultMock;
+    return [];
+  };
+  const orderItems = getOrderItemsArray()
 
+  const getNextSequentialOrderNo = () => {
+    if (!orders || orders.length === 0) return 'SCDORD001';
+    const approvedOrders = orders.filter(o => o.orderNo && o.orderNo.includes('/'));
+    if (approvedOrders.length === 0) {
+      return 'SCDORD001';
+    }
+
+    let maxNum = 0;
+    approvedOrders.forEach(o => {
+      const firstPart = o.orderNo.split('/')[0];
+      const numPart = firstPart.replace('SCDORD', '');
+      const num = parseInt(numPart);
+      if (!isNaN(num) && num > maxNum) {
+        maxNum = num;
+      }
+    });
+
+    const nextNum = maxNum + 1;
+    return `SCDORD${nextNum.toString().padStart(3, '0')}`;
+  };
+
+  // Helper to parse order ID structure
+  const parseOrderId = (id) => {
+    if (id && id.includes('/')) {
+      const parts = id.split('/');
+      return {
+        part1: parts[0] || id,
+        part2: parts[1] || '20-05-2026',
+        part3: parts[2] || 'M, D',
+        generated: true
+      };
+    }
+    const nextSeqNo = getNextSequentialOrderNo();
+    return {
+      part1: nextSeqNo,
+      part2: '20-05-2026',
+      part3: 'M, D',
+      generated: false
+    };
+  };
+
+  const initialParsed = parseOrderId(activeOrder.orderNo || activeOrder.id);
   // Order Processing States
-  const [procOrderIdPart1, setProcOrderIdPart1] = useState(activeOrder.id);
-  const [procOrderIdPart2, setProcOrderIdPart2] = useState('20-05-2026');
-  const [procOrderIdPart3, setProcOrderIdPart3] = useState('M, D');
-  const [procCatM, setProcCatM] = useState(true);
-  const [procCatD, setProcCatD] = useState(true);
-  const [procCatB, setProcCatB] = useState(false);
-  const [procCatDD, setProcCatDD] = useState(false);
-  const [procOrderStatus, setProcOrderStatus] = useState('approve');
+  const [procOrderIdPart1, setProcOrderIdPart1] = useState(initialParsed.part1);
+  const [procOrderIdPart2, setProcOrderIdPart2] = useState(initialParsed.part2);
+  const [procOrderIdPart3, setProcOrderIdPart3] = useState(initialParsed.part3);
+  const [idGenerated, setIdGenerated] = useState(initialParsed.generated);
+  const hasCategory = (catName) => {
+    return orderItems.some(item => item.category && item.category.toLowerCase().includes(catName.toLowerCase()));
+  };
+  const [procCatM, setProcCatM] = useState(() => {
+    if (activeOrder.deptCategory) return activeOrder.deptCategory.includes('M');
+    if (initialParsed.generated && initialParsed.part3) {
+      const cats = initialParsed.part3.split(',').map(c => c.trim());
+      return cats.includes('M');
+    }
+    return hasCategory('Tincture') || hasCategory('Mother');
+  });
+  const [procCatD, setProcCatD] = useState(() => {
+    if (activeOrder.deptCategory) return activeOrder.deptCategory.includes('D') && !activeOrder.deptCategory.includes('DD');
+    if (initialParsed.generated && initialParsed.part3) {
+      const cats = initialParsed.part3.split(',').map(c => c.trim());
+      return cats.includes('D') && !cats.includes('DD');
+    }
+    return hasCategory('Dilution') && !hasCategory('3 Dilution');
+  });
+
+  const [procCatB, setProcCatB] = useState(() => {
+    if (activeOrder.deptCategory) return activeOrder.deptCategory.includes('B');
+    if (initialParsed.generated && initialParsed.part3) {
+      const cats = initialParsed.part3.split(',').map(c => c.trim());
+      return cats.includes('B');
+    }
+    return hasCategory('Biochemic') || hasCategory('Bio');
+  });
+  const [procCatDD, setProcCatDD] = useState(() => {
+    if (activeOrder.deptCategory) return activeOrder.deptCategory.includes('DD');
+    if (initialParsed.generated && initialParsed.part3) {
+      const cats = initialParsed.part3.split(',').map(c => c.trim());
+      return cats.includes('DD');
+    }
+    return hasCategory('3 Dilution') || hasCategory('DD');
+  });
+  const [procOrderStatus, setProcOrderStatus] = useState(() => {
+    const s = activeOrder.status ? activeOrder.status.toLowerCase() : '';
+    if (s === 'approved') return 'approve';
+    if (s === 'cancelled' || s === 'rejected') return 'reject';
+    return '';
+  });
+
   const [procGroupSize, setProcGroupSize] = useState('');
-  const [procGroups, setProcGroups] = useState([
-    { id: 1, name: 'M', size: '30 ml', count: 1 },
-    { id: 2, name: 'D', size: '100 ml', count: 1 },
-    { id: 3, name: 'B', size: '25 GM', count: 1 }
-  ]);
-  const [procRejectionCause, setProcRejectionCause] = useState('');
-  const [procRemarks, setProcRemarks] = useState('');
+  const [procGroups, setProcGroups] = useState(() => {
+    if (Array.isArray(activeOrder.groups) && activeOrder.groups.length > 0) return activeOrder.groups;
+    return [];
+  });
+  const [procRejectionCause, setProcRejectionCause] = useState(activeOrder.rejectionCause || '');
+  const [procRemarks, setProcRemarks] = useState(activeOrder.remarks || '');
+  // Effect to sync processing states when activeOrder data loads from database
+  useEffect(() => {
+    if (activeOrder) {
+      const parsed = parseOrderId(activeOrder.orderNo || activeOrder.id);
+      setProcOrderIdPart1(parsed.part1);
+      setProcOrderIdPart2(parsed.part2);
+      setProcOrderIdPart3(parsed.part3);
+      setIdGenerated(parsed.generated);
+      const checkM = activeOrder.deptCategory
+        ? activeOrder.deptCategory.includes('M')
+        : (parsed.generated && parsed.part3 ? parsed.part3.split(',').map(c => c.trim()).includes('M') : (hasCategory('Tincture') || hasCategory('Mother')));
+      setProcCatM(checkM);
+      const checkD = activeOrder.deptCategory
+        ? (activeOrder.deptCategory.includes('D') && !activeOrder.deptCategory.includes('DD'))
+        : (parsed.generated && parsed.part3 ? (parsed.part3.split(',').map(c => c.trim()).includes('D') && !parsed.part3.split(',').map(c => c.trim()).includes('DD')) : (hasCategory('Dilution') && !hasCategory('3 Dilution')));
+      setProcCatD(checkD);
+
+      const checkB = activeOrder.deptCategory
+        ? activeOrder.deptCategory.includes('B')
+        : (parsed.generated && parsed.part3 ? parsed.part3.split(',').map(c => c.trim()).includes('B') : (hasCategory('Biochemic') || hasCategory('Bio')));
+      setProcCatB(checkB);
+      const checkDD = activeOrder.deptCategory
+        ? activeOrder.deptCategory.includes('DD')
+        : (parsed.generated && parsed.part3 ? parsed.part3.split(',').map(c => c.trim()).includes('DD') : (hasCategory('3 Dilution') || hasCategory('DD')));
+      setProcCatDD(checkDD);
+      const s = activeOrder.status ? activeOrder.status.toLowerCase() : '';
+      if (s === 'approved') setProcOrderStatus('approve');
+      else if (s === 'cancelled' || s === 'rejected') setProcOrderStatus('reject');
+      else setProcOrderStatus('');
+      if (Array.isArray(activeOrder.groups) && activeOrder.groups.length > 0) {
+        setProcGroups(activeOrder.groups);
+      } else {
+        setProcGroups([]);
+      }
+
+      setProcRejectionCause(activeOrder.rejectionCause || '');
+      setProcRemarks(activeOrder.remarks || '');
+      setActivePhotoIndex(0);
+    }
+  }, [activeOrder?.id, activeOrder?.status, activeOrder?.deptCategory, activeOrder?.groups]);
+
+
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [groupToDelete, setGroupToDelete] = useState(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const handleDeleteGroup = (group) => {
+    setGroupToDelete(group);
+    setDeleteDialogOpen(true);
+  };
+  const handleDeleteGroupConfirm = async () => {
+    if (!groupToDelete) return;
+    setDeletingGroup(true);
+    const updatedGroups = procGroups.filter(item => item.id !== groupToDelete.id);
+    setProcGroups(updatedGroups);
+    try {
+      const statusParam = activeOrder.status ? activeOrder.status.toLowerCase() : 'pending';
+      const response = await fetch(`${API_BASE_URL}/api/orders/${activeOrder.dbId || activeOrder.id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: statusParam,
+          groups: updatedGroups
+        })
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        alert(err.message || 'Failed to update groups in database.');
+      }
+    } catch (error) {
+      console.error('Error updating groups list:', error);
+      alert('Error updating groups list in database.');
+    } finally {
+      setDeletingGroup(false);
+      setDeleteDialogOpen(false);
+      setGroupToDelete(null);
+    }
+  };
+
+  const openAttachmentInNewTab = (url) => {
+    if (!url) return;
+    if (url.startsWith('data:')) {
+      try {
+        const parts = url.split(';base64,');
+        const contentType = parts[0].split(':')[1];
+        const raw = window.atob(parts[1]);
+        const rawLength = raw.length;
+        const uInt8Array = new Uint8Array(rawLength);
+
+        for (let i = 0; i < rawLength; ++i) {
+          uInt8Array[i] = raw.charCodeAt(i);
+        }
+
+        const blob = new Blob([uInt8Array], { type: contentType });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank');
+      } catch (e) {
+        console.error("Blob conversion failed:", e);
+        const newTab = window.open();
+        if (newTab) {
+          newTab.document.write(`<iframe src="${url}" style="width:100%; height:100%; border:none;"></iframe>`);
+        }
+      }
+    } else {
+      window.open(url, '_blank');
+    }
+  };
+
+  const handleDownloadAttachment = () => {
+    if (!currentPhoto) return;
+    const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
+    const link = document.createElement('a');
+    link.href = currentPhoto;
+    link.download = `order_attachment_${activeOrder.orderNo || activeOrder.id}_${activePhotoIndex + 1}.${isPdf ? 'pdf' : 'png'}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+  const handleDownloadPrintPDF = () => {
+    if (!window.html2pdf) {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = () => {
+        generatePDF();
+      };
+      document.body.appendChild(script);
+    } else {
+      generatePDF();
+    }
+
+    function generatePDF() {
+      const element = document.getElementById('printable-area');
+      if (!element) return;
+
+      const originalStyle = element.getAttribute('style');
+      
+      const printPages = element.querySelectorAll('.print-page');
+      const originalPrintPageStyles = [];
+      printPages.forEach((page, i) => {
+        originalPrintPageStyles[i] = page.getAttribute('style');
+        page.style.setProperty('aspect-ratio', 'auto', 'important');
+        page.style.setProperty('overflow', 'visible', 'important');
+        page.style.setProperty('display', 'block', 'important');
+        page.style.setProperty('height', 'auto', 'important');
+        page.style.setProperty('max-height', 'none', 'important');
+      });
+
+      const containers = element.querySelectorAll('.print-images-container');
+      const originalContainerStyles = [];
+      containers.forEach((c, i) => {
+        originalContainerStyles[i] = c.getAttribute('style');
+        c.style.overflow = 'visible';
+        c.style.maxHeight = 'none';
+        c.style.height = 'auto';
+        c.style.padding = '0';
+      });
+
+      const screenPdfs = element.querySelectorAll('.print-screen-only-pdf');
+      const originalScreenPdfStyles = [];
+      screenPdfs.forEach((s, i) => {
+        originalScreenPdfStyles[i] = s.getAttribute('style');
+        s.style.display = 'none';
+      });
+
+      const printImages = element.querySelectorAll('.print-image-item');
+      const originalPrintImagesStyles = [];
+      printImages.forEach((img, i) => {
+        originalPrintImagesStyles[i] = img.getAttribute('style');
+        img.style.setProperty('display', 'block', 'important');
+        img.style.setProperty('visibility', 'visible', 'important');
+        img.style.setProperty('height', 'auto', 'important');
+        img.style.setProperty('width', '100%', 'important');
+        img.style.pageBreakInside = 'avoid';
+        img.style.breakInside = 'avoid';
+      });
+
+      const printImagesImgs = element.querySelectorAll('.print-image-item img');
+      const originalPrintImagesImgsStyles = [];
+      printImagesImgs.forEach((img, i) => {
+        originalPrintImagesImgsStyles[i] = img.getAttribute('style');
+        img.style.setProperty('width', '100%', 'important');
+        img.style.setProperty('height', 'auto', 'important');
+        img.style.setProperty('max-width', '100%', 'important');
+        img.style.setProperty('max-height', 'none', 'important');
+        img.style.setProperty('object-fit', 'contain', 'important');
+        img.style.setProperty('display', 'block', 'important');
+      });
+
+      const allDivs = element.querySelectorAll('div');
+      const originalDivStyles = [];
+      allDivs.forEach((div) => {
+        const style = window.getComputedStyle(div);
+        if (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflow === 'auto' || style.overflow === 'scroll') {
+          originalDivStyles.push({ 
+            element: div, 
+            overflow: div.style.overflow, 
+            overflowY: div.style.overflowY, 
+            height: div.style.height, 
+            maxHeight: div.style.maxHeight 
+          });
+          div.style.overflow = 'visible';
+          div.style.overflowY = 'visible';
+          div.style.height = 'auto';
+          div.style.maxHeight = 'none';
+        }
+      });
+
+      const opt = {
+        margin: [0.15, 0.15, 0.15, 0.15],
+        filename: `${printType === 'attachment' ? 'prescription' : 'order_items'}_${activeOrder.orderNo || activeOrder.id}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { 
+          scale: 2, 
+          useCORS: true,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0
+        },
+        jsPDF: { 
+          unit: 'in', 
+          format: paperSize === 'A4' ? 'a4' : 'letter', 
+          orientation: orientation 
+        }
+      };
+
+      window.html2pdf().set(opt).from(element).toPdf().get('pdf').then((pdf) => {
+        element.setAttribute('style', originalStyle || '');
+        printPages.forEach((page, i) => {
+          if (originalPrintPageStyles[i]) {
+            page.setAttribute('style', originalPrintPageStyles[i]);
+          } else {
+            page.removeAttribute('style');
+          }
+        });
+        containers.forEach((c, i) => {
+          if (originalContainerStyles[i]) {
+            c.setAttribute('style', originalContainerStyles[i]);
+          } else {
+            c.removeAttribute('style');
+          }
+        });
+        screenPdfs.forEach((s, i) => {
+          if (originalScreenPdfStyles[i]) {
+            s.setAttribute('style', originalScreenPdfStyles[i]);
+          } else {
+            s.removeAttribute('style');
+          }
+        });
+        printImages.forEach((img, i) => {
+          if (originalPrintImagesStyles[i]) {
+            img.setAttribute('style', originalPrintImagesStyles[i]);
+          } else {
+            img.removeAttribute('style');
+          }
+        });
+        printImagesImgs.forEach((img, i) => {
+          if (originalPrintImagesImgsStyles[i]) {
+            img.setAttribute('style', originalPrintImagesImgsStyles[i]);
+          } else {
+            img.removeAttribute('style');
+          }
+        });
+        originalDivStyles.forEach((d) => {
+          d.element.style.overflow = d.overflow;
+          d.element.style.overflowY = d.overflowY;
+          d.element.style.height = d.height;
+          d.element.style.maxHeight = d.maxHeight;
+        });
+      }).save();
+    }
+  };
+  const handlePrintAttachment = () => {
+    if (!currentPhoto) return;
+    const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
+    if (isPdf) {
+      openAttachmentInNewTab(currentPhoto);
+      return;
+    }
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>Print Attachment - ${activeOrder.orderNo || activeOrder.id} (${activePhotoIndex + 1})</title>
+          <style>
+            body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: white; }
+            img { max-width: 100%; max-height: 100%; object-fit: contain; ${cropEnabled ? `clip-path: inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%);` : ''} }
+          </style>
+        </head>
+        <body>
+          <img src="${currentPhoto}" onload="window.print(); window.close();" />
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+
   const [procZoom, setProcZoom] = useState(100);
+  const [cropEnabled, setCropEnabled] = useState(false);
+  const [cropTop, setCropTop] = useState(0);
+  const [cropRight, setCropRight] = useState(0);
+  const [cropBottom, setCropBottom] = useState(0);
+  const [cropLeft, setCropLeft] = useState(0);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const photoList = Array.isArray(activeOrder.photos) && activeOrder.photos.length > 0
+    ? activeOrder.photos
+    : (activeOrder.photoUrl ? [activeOrder.photoUrl] : []);
+  const currentPhoto = photoList[activePhotoIndex] || activeOrder.photoUrl;
+  const [printPhotoList, setPrintPhotoList] = useState([]);
+  const [loadingPdf, setLoadingPdf] = useState(false);
+
+  useEffect(() => {
+    const loadPhotos = async () => {
+      const rawPhotos = Array.isArray(activeOrder.photos) && activeOrder.photos.length > 0
+        ? activeOrder.photos
+        : (activeOrder.photoUrl ? [activeOrder.photoUrl] : []);
+
+      const processed = [];
+      setLoadingPdf(true);
+
+      for (const item of rawPhotos) {
+        const isPdf = item && (item.startsWith('data:application/pdf') || item.toLowerCase().includes('.pdf') || item.startsWith('data:octet-stream'));
+        if (isPdf) {
+          try {
+            if (!window.pdfjsLib) {
+              await new Promise((resolve) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js';
+                script.onload = () => {
+                  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+                  resolve();
+                };
+                document.body.appendChild(script);
+              });
+            }
+            const base64Content = item.split(';base64,')[1];
+            const binaryString = window.atob(base64Content);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              bytes[i] = binaryString.charCodeAt(i);
+            }
+
+            const loadingTask = window.pdfjsLib.getDocument({ data: bytes });
+            const pdf = await loadingTask.promise;
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+              const page = await pdf.getPage(pageNum);
+              const viewport = page.getViewport({ scale: 2.5 }); // High-quality resolution for printing
+              const canvas = document.createElement('canvas');
+              const context = canvas.getContext('2d');
+              canvas.height = viewport.height;
+              canvas.width = viewport.width;
+
+              await page.render({ canvasContext: context, viewport: viewport }).promise;
+              processed.push(canvas.toDataURL('image/png'));
+            }
+          } catch (err) {
+            console.error('Failed to parse PDF page:', err);
+            processed.push(item);
+          }
+        } else {
+          processed.push(item);
+        }
+      }
+
+      setPrintPhotoList(processed);
+      setLoadingPdf(false);
+    };
+
+    if (activeOrder) {
+      loadPhotos();
+    }
+  }, [activeOrder]);
+  const [groupItems, setGroupItems] = useState([]);
+
+  useEffect(() => {
+    const fetchGroupItems = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/group-items`);
+        if (response.ok) {
+          const data = await response.json();
+          setGroupItems(data.filter(item => item.status === 'Active' || !item.status));
+        }
+      } catch (err) {
+        console.error('Error fetching group items:', err);
+      }
+    };
+    fetchGroupItems();
+  }, []);
+
 
   // Print Order States
   const [isPrinting, setIsPrinting] = useState(false);
+  const [printType, setPrintType] = useState('attachment');
+  const [printAnchorEl, setPrintAnchorEl] = useState(null);
   const [paperSize, setPaperSize] = useState('A4');
   const [orientation, setOrientation] = useState('portrait');
   const [margins, setMargins] = useState('Normal');
@@ -86,7 +613,6 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
   const [incHeader, setIncHeader] = useState(true);
   const [incFooter, setIncFooter] = useState(true);
   const [incSig, setIncSig] = useState(true);
-
   // Sync category check states with part3 string
   useEffect(() => {
     const activeCats = [];
@@ -96,6 +622,85 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
     if (procCatDD) activeCats.push('DD');
     setProcOrderIdPart3(activeCats.join(', ') || '-');
   }, [procCatM, procCatD, procCatB, procCatDD]);
+  const handleMainPrint = () => {
+    window.print();
+  };
+
+  const handlePrintItems = () => {
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>Order Items list - ${activeOrder.id.split('/')[0]}</title>
+          <style>
+            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; color: #1e293b; }
+            .header-title { font-size: 20px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+            .header-subtitle { font-size: 12px; color: #64748b; margin-bottom: 24px; text-transform: uppercase; letter-spacing: 0.5px; }
+            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 30px; padding: 16px; background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 13px; }
+            .meta-item { line-height: 1.6; }
+            .meta-label { color: #64748b; font-weight: 600; }
+            .meta-value { color: #0f172a; font-weight: 700; }
+            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+            th, td { border: 1px solid #e2e8f0; padding: 12px 10px; text-align: left; font-size: 13px; }
+            th { background-color: #f1f5f9; font-weight: 800; color: #475569; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
+            tr:nth-child(even) { background-color: #f8fafc; }
+          </style>
+        </head>
+        <body>
+          <div class="header-title">SCD HomoeoLink</div>
+          <div class="header-subtitle">Order Items Specification List</div>
+<div class="meta-grid">
+            <div class="meta-item">
+              <div><span class="meta-label">Order Reference:</span> <span class="meta-value">${activeOrder.id}</span></div>
+              <div><span class="meta-label">Order Date:</span> <span class="meta-value">${activeOrder.date} ${activeOrder.time}</span></div>
+            </div>
+            <div class="meta-item">
+              <div><span class="meta-label">Party/Customer:</span> <span class="meta-value">${activeOrder.partyName}</span></div>
+              <div><span class="meta-label">Medical Representative:</span> <span class="meta-value">${activeOrder.mrName} (${activeOrder.mrCode || 'MR1258'})</span></div>
+            </div>
+          </div>
+          
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 40px">Sl.</th>
+                <th>Category</th>
+                <th>Item</th>
+                <th>Remarks</th>
+                <th>Power</th>
+                <th>Potency</th>
+                <th>MT</th>
+                <th>Packing Size</th>
+                <th style="text-align: right">Qty.</th>
+              </tr>
+            </thead>
+            <tbody>
+ ${orderItems.map((item, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td style="font-weight: 700">${item.category}</td>
+                  <td style="font-weight: 700">${item.item || item.name || item.itemName || ''}</td>
+                  <td style="color: #64748b">${item.remarks}</td>
+                  <td>${item.bio}</td>
+                  <td>${item.dilution}</td>
+                  <td>${item.mt}</td>
+                  <td style="font-weight: 600">${item.packingSize || item.packing || '-'}</td>
+                  <td style="text-align: right; font-weight: 800; color: #dc2626">${item.quantity || item.qty || '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <script>
+            window.onload = function() {
+              window.print();
+              window.close();
+            }
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
 
   if (isPrinting) {
     return (
@@ -110,8 +715,8 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
               Preview and print the order
             </Typography>
           </Box>
-          <Button 
-            variant="outlined" 
+          <Button
+            variant="outlined"
             onClick={() => setIsPrinting(false)}
             startIcon={<span>←</span>}
             sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, height: 38, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}
@@ -123,96 +728,417 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '24px', width: '100%', mt: 1 }}>
           {/* Left side: Prescription Image Preview */}
           <Box sx={{ width: { xs: '100%', md: '58%' }, minWidth: '320px', display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-            {/* Dynamic CSS Print Style block */}
+            {/* Dynamic CSS Print Style/Screen block */}
             <style>{`
+              /* On screen: hide all images except the active one */
+              @media screen {
+                .print-image-item {
+                  display: none !important;
+                }
+                .print-image-item.active {
+                  display: flex !important;
+                }
+                .print-images-container.has-pdf .print-image-item {
+                  display: none !important;
+                }
+                .print-screen-only-pdf {
+                  display: block !important;
+                  width: 100% !important;
+                  height: 600px !important;
+                }
+              }
+ /* Override index.css absolute position and height limits on print */
               @media print {
-                @page {
-                  size: ${paperSize.toLowerCase()} ${orientation};
-                  margin: ${margins === 'Narrow' ? '8mm' : margins === 'Wide' ? '25mm' : '15mm'};
+                .print-screen-only-pdf {
+                  display: none !important;
+                }
+                .print-image-item {
+                  display: block !important;
+                  width: 100% !important;
+                  margin-bottom: 24px !important;
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
+                }
+                .print-image-item img {
+                  width: auto !important;
+                  height: auto !important;
+                  max-width: 100% !important;
+                  max-height: 820px !important;
+                  display: block !important;
+                  margin: 0 auto !important;
+                  object-fit: contain !important;
+                }
+                html body #printable-area {
+                  height: auto !important;
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  background: white !important;
+                  overflow: visible !important;
+                  display: block !important;
+                }
+.print-page {
+                  height: auto !important;
+                  aspect-ratio: auto !important;
+                  overflow: visible !important;
+                  display: block !important;
+                  box-shadow: none !important;
+                  border: none !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  box-sizing: border-box !important;
+                }
+                .print-images-container {
+                  overflow: visible !important;
+                  height: auto !important;
+                  display: block !important;
+                  width: 100% !important;
                 }
               }
             `}</style>
+            <Box sx={{ position: 'relative', width: '100%', '@media print': { position: 'static' } }}>
+              <Box
+                id="printable-area"
+                sx={{
+                  width: '100%',
+                  bgcolor: 'transparent',
+                  transition: 'all 0.3s ease'
+                }}
+              >
+                {printType === 'attachment' ? (
+                  <Box
+                    className="print-page active"
+                    sx={{
+                      width: '100%',
+                      aspectRatio: orientation === 'portrait' ? '1 / 1.414' : '1.414 / 1',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      bgcolor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 2.5,
+                      boxShadow: '0 4px 10px rgba(0,0,0,0.03)',
+                      overflow: 'hidden',
+                      '@media print': {
+                        border: 'none',
+                        borderRadius: 0,
+                        boxShadow: 'none',
+                      }
+                    }}
+                  >
+                    {/* Header section (Once) */}
+                    {incHeader && (
+                      <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                        <Typography sx={{ fontSize: '0.85rem', fontWeight: 800, color: '#0d47a1', textAlign: 'left' }}>
+                          {activeOrder.partyName}
+                        </Typography>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            Order ID: <span style={{ color: '#0f172a' }}>{procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}</span>
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            Date: <span style={{ color: '#0f172a' }}>{activeOrder.date} {activeOrder.time}</span>
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            MR: <span style={{ color: '#0f172a' }}>{activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})</span>
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
 
-            <Box 
-              id="printable-area"
-              sx={{ 
-                width: '100%', 
-                aspectRatio: orientation === 'portrait' ? 'auto' : '1.414 / 1',
-                bgcolor: '#ffffff',
-                border: '1px solid #cbd5e1',
-                borderRadius: 2.5,
-                p: 0,
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                transition: 'all 0.3s ease'
-              }}
-            >
-              {/* Header section: Party & Order details */}
-              {incHeader && (
-                <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 0.8 }}>
-                  <Typography sx={{ fontSize: '0.85rem', fontWeight: 800, color: '#0d47a1', textAlign: 'left' }}>
-                    {activeOrder.partyName}
-                  </Typography>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                    <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                      Order ID: <span style={{ color: '#0f172a' }}>{procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}</span>
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                      Date: <span style={{ color: '#0f172a' }}>{activeOrder.date} {activeOrder.time}</span>
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                      MR: <span style={{ color: '#0f172a' }}>{activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})</span>
-                    </Typography>
+                    {/* Images container (CSS controls screen/print display) */}
+                    {(() => {
+                      const isCurrentAttachmentPdf = currentPhoto && (currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream'));
+                      return (
+                        <Box
+                          className={`print-images-container ${isCurrentAttachmentPdf ? 'has-pdf' : ''}`}
+                          sx={{
+                            flexGrow: 1,
+                            p: 2,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 3,
+                            bgcolor: '#ffffff',
+                            overflowY: 'auto'
+                          }}
+                        >
+                          {printPhotoList.length === 0 ? (
+                            <Box sx={{ p: 2, textAlign: 'center', color: '#94a3b8', width: '100%' }}>
+                              <Typography sx={{ fontSize: '0.75rem', fontWeight: 600 }}>{loadingPdf ? 'Loading PDF pages...' : 'No Attachment'}</Typography>
+                            </Box>
+                          ) : (
+                            (() => {
+                              const isCurrentAttachmentPdf = currentPhoto && (currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream'));
+                              return (
+                                <>
+                                  {/* Screen View: Show interactive iframe if PDF is active */}
+                                  {isCurrentAttachmentPdf && (
+                                    <Box
+                                      className="print-screen-only-pdf"
+                                      sx={{
+                                        width: '100%',
+                                        height: '600px',
+                                        display: { xs: 'block', print: 'none' }
+                                      }}
+                                    >
+                                      <iframe
+                                        src={currentPhoto}
+                                        title="PDF Screen Preview"
+                                        style={{
+                                          width: '100%',
+                                          height: '100%',
+                                          border: 'none',
+                                          display: 'block'
+                                        }}
+                                      />
+                                    </Box>
+                                  )}
+
+                                  {/* Print View & Screen View (for non-PDFs / print images) */}
+                                  {printPhotoList.map((photoUrl, index) => {
+                                    return (
+                                      <Box
+                                        key={index}
+                                        className={`print-image-item ${index === activePhotoIndex ? 'active' : ''}`}
+                                        sx={{
+                                          width: '100%',
+                                          display: isCurrentAttachmentPdf
+                                            ? { xs: 'none', print: 'block' }
+                                            : (index === activePhotoIndex ? 'flex' : 'none'),
+                                          justifyContent: 'center',
+                                          alignItems: 'center',
+                                          pageBreakInside: 'avoid',
+                                          breakInside: 'avoid'
+                                        }}
+                                      >
+                                        <img
+                                          src={photoUrl}
+                                          alt={`Prescription Page ${index + 1}`}
+                                          style={{
+                                            width: orientation === 'portrait' ? '100%' : 'auto',
+                                            height: orientation === 'portrait' ? 'auto' : '100%',
+                                            display: 'block',
+                                            clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none'
+                                          }}
+                                        />
+                                      </Box>
+                                    );
+                                  })}
+                                </>
+                              );
+                            })()
+                          )}
+                        </Box>
+                      );
+                    })()}
+
+                    {/* Order ID Badge (Once) */}
+                    {incFooter && (
+                      <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
+                        <Box sx={{ py: 0.8, px: 3, border: '1px solid #cbd5e1', borderRadius: 1.5, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.8, textTransform: 'uppercase' }}>
+                            ORDER ID : {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+                    {/* Signature section (Once) */}
+                    {incSig && (
+                      <Box sx={{ px: 3, pb: 2, pt: 1.5, borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', bgcolor: '#f8fafc' }}>
+                        <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Verified By DEO</Typography>
+                        <Box sx={{ textAlign: 'center' }}>
+                          <Box sx={{ borderBottom: '1px dashed #94a3b8', width: 90, mb: 0.5 }} />
+                          <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Signature & Stamp</Typography>
+                        </Box>
+                      </Box>
+                    )}
                   </Box>
-                </Box>
-              )}
+                ) : (
+                  <Box
+                    className="print-page active"
+                    sx={{
+                      width: '100%',
+                      aspectRatio: orientation === 'portrait' ? '1 / 1.414' : '1.414 / 1',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      bgcolor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 2.5,
+                      boxShadow: '0 4px 10px rgba(0,0,0,0.03)',
+                      overflow: 'hidden',
+                      '@media print': {
+                        border: 'none',
+                        borderRadius: 0,
+                        boxShadow: 'none',
+                      }
+                    }}
+                  >
 
-              {/* Prescription Image Area */}
-              <Box sx={{ 
-                flexGrow: 1, 
-                overflow: 'hidden', 
-                width: '100%', 
-                height: orientation === 'portrait' ? 'auto' : '100%', 
-                p: 0, 
-                display: 'flex', 
-                justifyContent: 'center', 
-                alignItems: orientation === 'portrait' ? 'flex-start' : 'center',
-                bgcolor: '#ffffff'
-              }}>
-                <img 
-                  src={prescriptionImg} 
-                  alt="Prescription Preview" 
-                  style={{ 
-                    width: orientation === 'portrait' ? '100%' : 'auto', 
-                    height: orientation === 'portrait' ? 'auto' : '100%', 
-                    objectFit: 'contain', 
-                    display: 'block'
-                  }} 
-                />
+                    {/* Header section: Party & Order details */}
+                    {incHeader && (
+                      <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                        <Typography sx={{ fontSize: '0.85rem', fontWeight: 800, color: '#0d47a1', textAlign: 'left' }}>
+                          {activeOrder.partyName}
+                        </Typography>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            Order ID: <span style={{ color: '#0f172a' }}>{procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}</span>
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            Date: <span style={{ color: '#0f172a' }}>{activeOrder.date} {activeOrder.time}</span>
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
+                            MR: <span style={{ color: '#0f172a' }}>{activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})</span>
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {/* Order Items Specification List Area */}
+                    <Box sx={{ p: 3, flexGrow: 1, bgcolor: '#ffffff', overflowY: 'auto' }}>
+                      <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#1e293b', mb: 2, textTransform: 'uppercase', letterSpacing: 0.5, textAlign: 'left' }}>
+                        Order Items Specification List
+                      </Typography>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Sl.</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Category</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Item</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Remarks</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Power</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Potency</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>MT</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Pkg. Size</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'right', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Qty.</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+
+                          {orderItems.map((item, idx) => (
+                            <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{idx + 1}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, color: '#1e293b', textAlign: 'left' }}>{item.category}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, textAlign: 'left' }}>{item.item || item.name || item.itemName || ''}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', color: '#64748b', textAlign: 'left' }}>{item.remarks}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.bio}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.dilution}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.mt}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 600, textAlign: 'left' }}>{item.packingSize || item.packing || '-'}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'right', fontWeight: 800, color: '#dc2626' }}>{item.quantity || item.qty || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </Box>
+
+                    {/* Order ID Badge (Inside Printable Area) */}
+                    {incFooter && (
+                      <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
+                        <Box sx={{ py: 0.8, px: 3, border: '1px solid #cbd5e1', borderRadius: 1.5, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.8, textTransform: 'uppercase' }}>
+                            ORDER ID : {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {/* Signature section */}
+                    {incSig && (
+                      <Box sx={{ px: 3, pb: 2, pt: 1.5, borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', bgcolor: '#f8fafc' }}>
+                        <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Verified By DEO</Typography>
+                        <Box sx={{ textAlign: 'center' }}>
+                          <Box sx={{ borderBottom: '1px dashed #94a3b8', width: 90, mb: 0.5 }} />
+                          <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Signature & Stamp</Typography>
+                        </Box>
+                      </Box>
+                    )}
+                  </Box>
+                )}
               </Box>
 
-              {/* Order ID Badge (Inside Printable Area) */}
-              {incFooter && (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
-                  <Box sx={{ py: 0.8, px: 3, border: '1px solid #dc2626', borderRadius: 1.5, bgcolor: '#fef2f2', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                    <Typography sx={{ fontSize: '0.8rem', fontWeight: 800, color: '#dc2626', letterSpacing: 0.8, textTransform: 'uppercase' }}>
-                      ORDER ID : {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
-                    </Typography>
-                  </Box>
-                </Box>
-              )}
+              {/* Floating Overlay Navigation Arrows (Only on screen, when there are multiple photos) */}
+              {printType === 'attachment' && photoList.length > 1 && (
+                <>
+                  {/* Left Arrow */}
+                  <IconButton
+                    disabled={activePhotoIndex === 0}
+                    onClick={() => setActivePhotoIndex(prev => prev - 1)}
+                    sx={{
+                      position: 'absolute',
+                      left: 12,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      bgcolor: 'rgba(255, 255, 255, 0.85)',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                      color: '#1e293b',
+                      zIndex: 2,
+                      border: '1px solid #e2e8f0',
+                      '&:hover': {
+                        bgcolor: 'rgba(255, 255, 255, 0.95)',
+                        transform: 'translateY(-50%) scale(1.08)',
+                      },
+                      '&:disabled': {
+                        opacity: 0,
+                        pointerEvents: 'none'
+                      },
+                      '@media print': { display: 'none' },
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <NavigateBeforeIcon sx={{ fontSize: 24 }} />
+                  </IconButton>
 
-              {/* Signature section */}
-              {incSig && (
-                <Box sx={{ px: 3, pb: 2, pt: 1.5, borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', bgcolor: '#f8fafc' }}>
-                  <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Verified By DEO</Typography>
-                  <Box sx={{ textAlign: 'center' }}>
-                    <Box sx={{ borderBottom: '1px dashed #94a3b8', width: 90, mb: 0.5 }} />
-                    <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Signature & Stamp</Typography>
+                  {/* Right Arrow */}
+                  <IconButton
+                    disabled={activePhotoIndex >= photoList.length - 1}
+                    onClick={() => setActivePhotoIndex(prev => prev + 1)}
+                    sx={{
+                      position: 'absolute',
+                      right: 12,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      bgcolor: 'rgba(255, 255, 255, 0.85)',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                      color: '#1e293b',
+                      zIndex: 2,
+                      border: '1px solid #e2e8f0',
+                      '&:hover': {
+                        bgcolor: 'rgba(255, 255, 255, 0.95)',
+                        transform: 'translateY(-50%) scale(1.08)',
+                      },
+                      '&:disabled': {
+                        opacity: 0,
+                        pointerEvents: 'none'
+                      },
+                      '@media print': { display: 'none' },
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <NavigateNextIcon sx={{ fontSize: 24 }} />
+                  </IconButton>
+
+                  {/* Page indicator overlay at bottom center */}
+                  <Box sx={{
+                    position: 'absolute',
+                    bottom: 12,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    bgcolor: 'rgba(30, 41, 59, 0.85)',
+                    color: 'white',
+                    px: 1.5,
+                    py: 0.5,
+                    borderRadius: 1.5,
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    zIndex: 2,
+                    '@media print': { display: 'none' }
+                  }}>
+                    Page {activePhotoIndex + 1} of {photoList.length}
                   </Box>
-                </Box>
+                </>
               )}
             </Box>
           </Box>
@@ -223,7 +1149,6 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
               <Typography sx={{ fontWeight: 800, fontSize: '0.85rem', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 Print Settings
               </Typography>
-
               {/* Paper Size */}
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
@@ -247,24 +1172,24 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
                   Orientation
                 </Typography>
-                <RadioGroup 
-                  row 
-                  value={orientation} 
+                <RadioGroup
+                  row
+                  value={orientation}
                   onChange={(e) => setOrientation(e.target.value)}
                 >
-                  <FormControlLabel 
-                    value="portrait" 
-                    control={<Radio size="small" />} 
-                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Portrait</Typography>} 
+                  <FormControlLabel
+                    value="portrait"
+                    control={<Radio size="small" />}
+                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Portrait</Typography>}
                   />
-                  <FormControlLabel 
-                    value="landscape" 
-                    control={<Radio size="small" />} 
-                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Landscape</Typography>} 
+
+                  <FormControlLabel
+                    value="landscape"
+                    control={<Radio size="small" />}
+                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Landscape</Typography>}
                   />
                 </RadioGroup>
               </Box>
-
               {/* Margins */}
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
@@ -282,15 +1207,14 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                   <MenuItem value="Wide">Wide</MenuItem>
                 </Select>
               </Box>
-
               {/* Copies */}
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
                   Copies
                 </Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Button 
-                    variant="outlined" 
+                  <Button
+                    variant="outlined"
                     onClick={() => setCopies(prev => Math.max(1, prev - 1))}
                     sx={{ minWidth: 32, width: 32, height: 32, p: 0, borderRadius: 1.5, borderColor: '#cbd5e1', color: '#475569' }}
                   >
@@ -303,8 +1227,8 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                     inputProps={{ style: { textAlign: 'center', fontSize: '0.8rem', padding: '6px 0' } }}
                     sx={{ width: 50, '& .MuiOutlinedInput-root': { borderRadius: 1.5 } }}
                   />
-                  <Button 
-                    variant="outlined" 
+                  <Button
+                    variant="outlined"
                     onClick={() => setCopies(prev => prev + 1)}
                     sx={{ minWidth: 32, width: 32, height: 32, p: 0, borderRadius: 1.5, borderColor: '#cbd5e1', color: '#475569' }}
                   >
@@ -334,6 +1258,47 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 </Box>
               </Box>
 
+              {/* Crop Controls */}
+              {printType === 'attachment' && (
+                <Box sx={{ textAlign: 'left', borderTop: '1px solid #e2e8f0', pt: 2 }}>
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={cropEnabled} onChange={(e) => setCropEnabled(e.target.checked)} />}
+                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b' }}>Crop Image</Typography>}
+                  />
+                  {cropEnabled && (
+                    <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                      {[
+                        { label: 'Top', val: cropTop, set: setCropTop },
+                        { label: 'Right', val: cropRight, set: setCropRight },
+                        { label: 'Bottom', val: cropBottom, set: setCropBottom },
+                        { label: 'Left', val: cropLeft, set: setCropLeft }
+                      ].map(({ label, val, set }) => (
+                        <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', minWidth: 50 }}>{label}</Typography>
+                          <input
+                            type="range"
+                            min={0}
+                            max={50}
+                            step={1}
+                            value={val}
+                            onChange={(e) => set(Number(e.target.value))}
+                            style={{ flexGrow: 1, accentColor: '#0d47a1' }}
+                          />
+                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', minWidth: 30, textAlign: 'right' }}>{val}%</Typography>
+                        </Box>
+                      ))}
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => { setCropTop(0); setCropRight(0); setCropBottom(0); setCropLeft(0); }}
+                        sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#d32f2f', textTransform: 'none', alignSelf: 'flex-start', p: 0, minHeight: 0, '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}
+                      >
+                        Reset Crop
+                      </Button>
+                    </Box>
+                  )}
+                </Box>
+              )}
               {/* Mini Preview Thumbnail */}
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
@@ -342,8 +1307,29 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 <Box sx={{ border: '1px solid #cbd5e1', borderRadius: 2, p: 1, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                   <Box sx={{ width: 90, height: 110, border: '1px solid #94a3b8', bgcolor: 'white', p: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', position: 'relative' }}>
                     {incHeader && <Box sx={{ height: 4, bgcolor: '#cbd5e1', mb: 0.5 }} />}
-                    <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <img src={prescriptionImg} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
+                      {printType === 'attachment' ? (
+                        !currentPhoto ? (
+                          <Typography sx={{ fontSize: '0.5rem', color: '#94a3b8', fontWeight: 600 }}>No Photo</Typography>
+                        ) : (
+                          (() => {
+                            const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
+                            return isPdf ? (
+                              <Typography sx={{ fontSize: '0.65rem', color: '#b71c1c', fontWeight: 800 }}>PDF</Typography>
+                            ) : (
+                              <img src={currentPhoto} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none' }} />
+                            );
+                          })()
+                        )
+                      ) : (
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4, width: '100%', px: 0.5 }}>
+                          <Box sx={{ height: 2, bgcolor: '#94a3b8', width: '100%' }} />
+                          <Box sx={{ height: 2, bgcolor: '#cbd5e1', width: '90%' }} />
+                          <Box sx={{ height: 2, bgcolor: '#cbd5e1', width: '80%' }} />
+                          <Box sx={{ height: 2, bgcolor: '#cbd5e1', width: '95%' }} />
+                          <Box sx={{ height: 2, bgcolor: '#cbd5e1', width: '85%' }} />
+                        </Box>
+                      )}
                     </Box>
                     {incFooter && <Box sx={{ height: 4, bgcolor: '#fca5a5', border: '0.5px solid #ef4444', mt: 0.5 }} />}
                   </Box>
@@ -354,7 +1340,7 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 1 }}>
                 <Button
                   variant="contained"
-                  onClick={() => window.print()}
+                  onClick={handleMainPrint}
                   startIcon={<PrintIcon />}
                   sx={{ bgcolor: '#0d47a1', color: 'white', textTransform: 'none', fontWeight: 800, fontSize: '0.85rem', height: 40, borderRadius: 2.5, boxShadow: 'none', '&:hover': { bgcolor: '#002171', boxShadow: 'none' } }}
                 >
@@ -362,6 +1348,7 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 </Button>
                 <Button
                   variant="outlined"
+                  onClick={handleDownloadPrintPDF}
                   startIcon={<GetAppIcon />}
                   sx={{ borderColor: '#cbd5e1', color: '#475569', textTransform: 'none', fontWeight: 700, fontSize: '0.85rem', height: 40, borderRadius: 2.5, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}
                 >
@@ -381,7 +1368,6 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
       </Box>
     );
   }
-
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3.5 }}>
       {/* Header row */}
@@ -395,70 +1381,175 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-          <Button 
-            variant="outlined" 
+          <Button
+            variant="outlined"
             onClick={() => {
               setProcZoom(100);
               setProcRejectionCause('');
               setProcRemarks('');
               setProcGroups([
-                { id: 1, name: 'M', size: '30 ml', count: 1 },
-                { id: 2, name: 'D', size: '100 ml', count: 1 },
-                { id: 3, name: 'B', size: '25 GM', count: 1 }
+                { id: 1, name: 'M', size: '30 ml', count: 1, remarks: '' },
+                { id: 2, name: 'D', size: '100 ml', count: 1, remarks: '' },
+                { id: 3, name: 'B', size: '25 GM', count: 1, remarks: '' }
               ]);
               setProcCatM(true);
               setProcCatD(true);
               setProcCatB(false);
               setProcCatDD(false);
+              setIdGenerated(false);
             }}
             startIcon={<RefreshIcon />}
             sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, height: 38, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}
           >
             Refresh
           </Button>
-          <Button 
-            variant="contained" 
-            onClick={() => {
-              setProcOrderIdPart1(activeOrder.id);
-              setProcOrderIdPart2('20-05-2026');
+          <Button
+            variant="contained"
+            disabled={procOrderStatus !== 'approve' || idGenerated}
+            onClick={async () => {
+              let targetPart1 = '';
+              if (activeOrder.orderNo) {
+                targetPart1 = activeOrder.orderNo.split('/')[0];
+              } else {
+                try {
+                  const res = await fetch(`${API_BASE_URL}/api/orders/next-seq-no`);
+                  if (res.ok) {
+                    const data = await res.json();
+                    targetPart1 = data.nextNo || 'SCDORD001';
+                  } else {
+                    targetPart1 = 'SCDORD001';
+                  }
+                } catch (err) {
+                  targetPart1 = 'SCDORD001';
+                }
+              }
+
+              const dateParts = activeOrder.date ? activeOrder.date.split(' ') : ['19', 'Jul', '2026'];
+              const monthMap = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+              const d = dateParts[0] || '19';
+              const m = monthMap[dateParts[1]] || '07';
+              const y = dateParts[2] || '2026';
+              const targetPart2 = `${d}-${m}-${y}`;
+
+              setProcOrderIdPart1(targetPart1);
+              setProcOrderIdPart2(targetPart2);
+              setIdGenerated(true);
+              const generatedId = `${targetPart1}/${targetPart2}/${procOrderIdPart3}`;
+
+              try {
+                const response = await fetch(`${API_BASE_URL}/api/orders/${activeOrder.dbId || activeOrder.id}/status`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    orderNo: generatedId,
+                    status: 'approved'
+                  })
+                });
+                if (response.ok) {
+                  if (orders && setOrders) {
+                    setOrders(orders.map(o => (o.dbId || o.id) === (activeOrder.dbId || activeOrder.id) ? { ...o, orderNo: generatedId, status: 'Approved' } : o));
+                  }
+                  if (setSelectedOrder) {
+                    setSelectedOrder(prev => prev ? { ...prev, orderNo: generatedId, status: 'Approved' } : prev);
+                  }
+                } else {
+                  const err = await response.json();
+                  alert(err.message || 'Failed to save generated Order ID.');
+                }
+              } catch (error) {
+                alert('Error saving generated Order ID to database.');
+              }
             }}
             startIcon={<TaskAltIcon />}
-            sx={{ bgcolor: '#d32f2f', color: 'white', fontSize: '0.8rem', fontWeight: 800, borderRadius: 2.5, textTransform: 'none', px: 2.5, height: 38, boxShadow: 'none', '&:hover': { bgcolor: '#b71c1c', boxShadow: 'none' } }}
+            sx={{
+              bgcolor: '#d32f2f',
+              color: 'white',
+              fontSize: '0.8rem',
+              fontWeight: 800,
+              borderRadius: 2.5,
+              textTransform: 'none',
+              px: 2.5,
+              height: 38,
+              boxShadow: 'none',
+              '&:hover': { bgcolor: '#b71c1c', boxShadow: 'none' },
+              '&.Mui-disabled': { bgcolor: '#f1f5f9', color: '#94a3b8' }
+            }}
           >
             Generate Order ID
           </Button>
-          <Button 
-            variant="outlined" 
-            onClick={() => setIsPrinting(true)}
+          <Button
+            variant="outlined"
+            onClick={(e) => setPrintAnchorEl(e.currentTarget)}
             startIcon={<PrintIcon />}
             endIcon={<KeyboardArrowDownIcon />}
             sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, height: 38, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}
           >
             Print Order
           </Button>
+          <Menu
+            anchorEl={printAnchorEl}
+            open={Boolean(printAnchorEl)}
+            onClose={() => setPrintAnchorEl(null)}
+            PaperProps={{
+              sx: {
+                borderRadius: 2,
+                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                border: '1px solid #e2e8f0',
+                '& .MuiMenuItem-root': {
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  py: 1,
+                  px: 2,
+                  color: '#475569',
+                  '&:hover': { bgcolor: '#f8fafc', color: '#d32f2f' }
+                }
+              }
+            }}
+          >
+            <MenuItem onClick={() => { setPrintAnchorEl(null); setPrintType('attachment'); setIsPrinting(true); }}>
+              Print Attachment / Prescription
+            </MenuItem>
+            <MenuItem onClick={() => { setPrintAnchorEl(null); setPrintType('items'); setIsPrinting(true); }}>
+              Print Items List
+            </MenuItem>
+          </Menu>
         </Box>
       </Box>
-
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '24px', width: '100%', mt: 1 }}>
-        {/* Left side: View Order Card */}
-        <Box sx={{ width: { xs: '100%', md: '38%' }, minWidth: '320px' }}>
-          <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 4, boxShadow: 'none', height: '100%', display: 'flex', flexDirection: 'column' }}>
+        {/* Left side: View Order Card & MR Entered Items */}
+        <Box sx={{ width: { xs: '100%', md: '38%' }, minWidth: '320px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 4, boxShadow: 'none', display: 'flex', flexDirection: 'column' }}>
             {/* Section Header */}
             <Box sx={{ p: 2.5, borderBottom: '1px solid #f1f5f9' }}>
               <Typography sx={{ fontWeight: 800, fontSize: '0.85rem', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 View Order
               </Typography>
             </Box>
-
             {/* Image Viewer Toolbar */}
             <Box sx={{ px: 2.5, py: 1.2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', bgcolor: '#f8fafc' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <IconButton size="small" onClick={() => setProcZoom(prev => Math.min(prev + 20, 200))} sx={{ bgcolor: 'white', border: '1px solid #e2e8f0' }}>
                   <ZoomInIcon sx={{ fontSize: 16 }} />
                 </IconButton>
-                <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>
-                  1 / 1
+                <IconButton
+                  size="small"
+                  disabled={activePhotoIndex === 0}
+                  onClick={() => setActivePhotoIndex(prev => prev - 1)}
+                  sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', '&:disabled': { opacity: 0.4 } }}
+                >
+                  <NavigateBeforeIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+                <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', minWidth: '40px', textAlign: 'center' }}>
+                  {photoList.length > 0 ? `${activePhotoIndex + 1} / ${photoList.length}` : '0 / 0'}
                 </Typography>
+                <IconButton
+                  size="small"
+                  disabled={activePhotoIndex >= photoList.length - 1}
+                  onClick={() => setActivePhotoIndex(prev => prev + 1)}
+                  sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', '&:disabled': { opacity: 0.4 } }}
+                >
+                  <NavigateNextIcon sx={{ fontSize: 16 }} />
+                </IconButton>
                 <IconButton size="small" onClick={() => setProcZoom(prev => Math.max(prev - 20, 60))} sx={{ bgcolor: 'white', border: '1px solid #e2e8f0' }}>
                   <ZoomOutIcon sx={{ fontSize: 16 }} />
                 </IconButton>
@@ -467,22 +1558,31 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 <IconButton size="small" onClick={() => setProcZoom(100)} sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', title: 'Reset zoom' }}>
                   <FullscreenIcon sx={{ fontSize: 16 }} />
                 </IconButton>
-                <IconButton size="small" sx={{ bgcolor: 'white', border: '1px solid #e2e8f0' }}>
+                <IconButton
+                  size="small"
+                  disabled={!currentPhoto}
+                  onClick={handleDownloadAttachment}
+                  sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', '&:disabled': { opacity: 0.5 } }}
+                >
                   <GetAppIcon sx={{ fontSize: 16 }} />
                 </IconButton>
-                <IconButton size="small" sx={{ bgcolor: 'white', border: '1px solid #e2e8f0' }}>
+                <IconButton
+                  size="small"
+                  disabled={!currentPhoto}
+                  onClick={handlePrintAttachment}
+                  sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', '&:disabled': { opacity: 0.5 } }}
+                >
                   <PrintIcon sx={{ fontSize: 16 }} />
                 </IconButton>
               </Box>
             </Box>
-
             {/* Image Viewport */}
-            <Box sx={{ p: 2, flexGrow: 1, bgcolor: '#ffffff' }}>
-              <Box 
-                sx={{ 
-                  width: '100%', 
-                  height: '520px', 
-                  overflow: 'auto', 
+            <Box sx={{ p: 2, flexGrow: 1, bgcolor: '#ffffff', position: 'relative' }}>
+              <Box
+                sx={{
+                  width: '100%',
+                  height: '520px',
+                  overflow: 'auto',
                   borderRadius: 2,
                   border: '1px solid #e2e8f0',
                   bgcolor: '#ffffff',
@@ -492,29 +1592,133 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 }}
                 className="dark-scroll"
               >
-                <img 
-                  src={prescriptionImg} 
-                  alt="Doctor Prescription Order" 
-                  style={{ 
-                    width: '100%', 
-                    height: 'auto', 
-                    transform: `scale(${procZoom / 100})`, 
-                    transformOrigin: 'top center', 
-                    transition: 'transform 0.2s ease-in-out',
-                    objectFit: 'contain'
-                  }} 
-                />
+                {!currentPhoto ? (
+                  <Box sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    height: '100%',
+                    minHeight: '300px',
+                    width: '100%',
+                    bgcolor: '#f1f5f9',
+                    color: '#94a3b8',
+                    p: 3,
+                    textAlign: 'center'
+                  }}>
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: '8px' }}>
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <polyline points="21 15 16 10 5 21" />
+                    </svg>
+                    <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: '#64748b' }}>
+                      No Prescription / Attachment Uploaded
+                    </Typography>
+                    <Typography sx={{ fontSize: '0.68rem', color: '#94a3b8', mt: 0.5 }}>
+                      This order was placed manually with text specifications only.
+                    </Typography>
+                  </Box>
+                ) : (
+                  (() => {
+                    const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
+                    return isPdf ? (
+                      <iframe
+                        src={currentPhoto}
+                        title="Doctor Prescription PDF"
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          border: 'none',
+                          display: 'block'
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={currentPhoto}
+                        alt="Doctor Prescription Order"
+                        style={{
+                          width: '100%',
+                          height: 'auto',
+                          transform: `scale(${procZoom / 100})`,
+                          transformOrigin: 'top center',
+                          transition: 'transform 0.2s ease-in-out',
+                          objectFit: 'contain',
+                          clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none'
+                        }}
+                      />
+                    );
+                  })()
+                )}
               </Box>
+              {/* Floating Overlay Navigation Arrows */}
+              {photoList.length > 1 && (
+                <>
+                  {/* Left Arrow */}
+                  <IconButton
+                    disabled={activePhotoIndex === 0}
+                    onClick={() => setActivePhotoIndex(prev => prev - 1)}
+                    sx={{
+                      position: 'absolute',
+                      left: 24,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      bgcolor: 'rgba(255, 255, 255, 0.85)',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                      color: '#1e293b',
+                      zIndex: 2,
+                      border: '1px solid #e2e8f0',
+                      '&:hover': {
+                        bgcolor: 'rgba(255, 255, 255, 0.95)',
+                        transform: 'translateY(-50%) scale(1.08)',
+                      },
+                      '&:disabled': {
+                        opacity: 0,
+                        pointerEvents: 'none'
+                      },
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <NavigateBeforeIcon sx={{ fontSize: 24 }} />
+                  </IconButton>
+                  {/* Right Arrow */}
+                  <IconButton
+                    disabled={activePhotoIndex >= photoList.length - 1}
+                    onClick={() => setActivePhotoIndex(prev => prev + 1)}
+                    sx={{
+                      position: 'absolute',
+                      right: 24,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      bgcolor: 'rgba(255, 255, 255, 0.85)',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                      color: '#1e293b',
+                      zIndex: 2,
+                      border: '1px solid #e2e8f0',
+                      '&:hover': {
+                        bgcolor: 'rgba(255, 255, 255, 0.95)',
+                        transform: 'translateY(-50%) scale(1.08)',
+                      },
+                      '&:disabled': {
+                        opacity: 0,
+                        pointerEvents: 'none'
+                      },
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <NavigateNextIcon sx={{ fontSize: 24 }} />
+                  </IconButton>
+                </>
+              )}
             </Box>
 
             {/* Footer metadata info */}
             <Box sx={{ p: 2, borderTop: '1px solid #e2e8f0', bgcolor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Typography sx={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
-                  File Info: <strong>JPG File</strong> (245 KB)
+                  File Info: <strong>{currentPhoto ? `Attached Order Photo (${activePhotoIndex + 1}/${photoList.length})` : 'No Attachment'}</strong>
                 </Typography>
                 <Typography sx={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
-                  Uploaded: <strong>20 May 2025 10:30 AM</strong>
+                  Uploaded: <strong>{activeOrder.date} {activeOrder.time}</strong>
                 </Typography>
               </Box>
               <IconButton size="small">
@@ -522,8 +1726,39 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
               </IconButton>
             </Box>
           </Card>
+          {/* MR Entered Items Table Card */}
+          <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 4, boxShadow: 'none', p: 2.5 }}>
+            <Typography sx={{ fontWeight: 800, fontSize: '0.85rem', color: '#475569', mb: 2, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              Items
+            </Typography>
+            <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflowX: 'auto' }}>
+              <Table size="small" sx={{ minWidth: 600 }}>
+                <TableHead sx={{ bgcolor: '#f8fafc' }}>
+                  <TableRow>
+                    {['Sl.', 'Category', 'Item', 'Remarks', 'Power', 'Potency', 'MT', 'Pkg.', 'Qty.'].map(h => (
+                      <TableCell key={h} sx={{ color: '#475569', fontWeight: 800, fontSize: '0.7rem', py: 1, px: 0.8 }}>{h}</TableCell>
+                    ))}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {orderItems.map((item, idx) => (
+                    <TableRow key={idx}>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8 }}>{idx + 1}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8, fontWeight: 700, color: '#1e293b' }}>{item.category}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8, fontWeight: 700 }}>{item.item || item.name || item.itemName || ''}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8, color: '#64748b' }}>{item.remarks}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8 }}>{item.bio}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8 }}>{item.dilution}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8 }}>{item.mt}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8, fontWeight: 600 }}>{item.packingSize || item.packing || '-'}</TableCell>
+                      <TableCell sx={{ fontSize: '0.74rem', py: 0.8, px: 0.8, fontWeight: 800, color: '#d32f2f' }}>{item.quantity || item.qty || '-'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Card>
         </Box>
-
         {/* Right side: Order Details & Processing */}
         <Box sx={{ width: { xs: '100%', md: '59%' }, minWidth: '360px' }}>
           <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 4, boxShadow: 'none', p: 3, display: 'flex', flexDirection: 'column', gap: 3.5 }}>
@@ -531,7 +1766,6 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
             <Typography sx={{ fontWeight: 800, fontSize: '0.85rem', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               Order Details & Processing
             </Typography>
-
             {/* Row 1: Extracted details & Order ID fields */}
             <Grid container spacing={3}>
               {/* Left: Extracted metadata */}
@@ -571,30 +1805,33 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                   Order ID
                 </Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 1.5 }}>
-                  <TextField 
-                    size="small" 
-                    value={procOrderIdPart1} 
-                    onChange={(e) => setProcOrderIdPart1(e.target.value)} 
-                    sx={{ width: '120px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }} 
+                  <TextField
+                    size="small"
+                    value={procOrderIdPart1}
+                    onChange={(e) => setProcOrderIdPart1(e.target.value)}
+                    sx={{ width: '120px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
                   />
                   <Typography sx={{ color: '#94a3b8', fontWeight: 800 }}>/</Typography>
-                  <TextField 
-                    size="small" 
-                    value={procOrderIdPart2} 
-                    onChange={(e) => setProcOrderIdPart2(e.target.value)} 
-                    sx={{ width: '100px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }} 
+                  <TextField
+                    size="small"
+                    value={procOrderIdPart2}
+                    onChange={(e) => setProcOrderIdPart2(e.target.value)}
+                    sx={{ width: '100px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
                   />
                   <Typography sx={{ color: '#94a3b8', fontWeight: 800 }}>/</Typography>
-                  <TextField 
-                    size="small" 
-                    value={procOrderIdPart3} 
-                    onChange={(e) => setProcOrderIdPart3(e.target.value)} 
-                    sx={{ width: '80px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }} 
+                  <TextField
+                    size="small"
+                    value={procOrderIdPart3}
+                    onChange={(e) => setProcOrderIdPart3(e.target.value)}
+                    sx={{ width: '80px', '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
                   />
-                  <IconButton 
-                    size="small" 
+                  <IconButton
+                    size="small"
                     onClick={() => {
-                      setProcOrderIdPart1(activeOrder.id);
+                      const targetPart1 = activeOrder.orderNo
+                        ? activeOrder.orderNo.split('/')[0]
+                        : getNextSequentialOrderNo();
+                      setProcOrderIdPart1(targetPart1);
                       setProcOrderIdPart2('20-05-2026');
                     }}
                     sx={{ bgcolor: '#f1f5f9', color: '#64748b' }}
@@ -602,14 +1839,13 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                     <RefreshIcon sx={{ fontSize: 14 }} />
                   </IconButton>
                 </Box>
-                <Typography sx={{ fontSize: '0.74rem', color: '#b71c1c', fontWeight: 800 }}>
+                <Typography sx={{ fontSize: '0.74rem', color: activeOrder.status === 'Approved' ? '#16a34a' : (idGenerated ? '#16a34a' : '#b71c1c'), fontWeight: 800 }}>
                   Preview: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                  {activeOrder.status === 'Approved' ? ' (Approved)' : (idGenerated ? ' (Ready to Save)' : ' (Not Generated)')}
                 </Typography>
               </Grid>
             </Grid>
-
             <Divider />
-
             {/* Row 2: Select Categories & Order Status */}
             <Grid container spacing={3}>
               {/* Left: Department checkboxes */}
@@ -650,24 +1886,23 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e293b', mb: 1.5 }}>
                   Order Status
                 </Typography>
-                <RadioGroup 
-                  value={procOrderStatus} 
+                <RadioGroup
+                  value={procOrderStatus}
                   onChange={(e) => setProcOrderStatus(e.target.value)}
                 >
-                  <FormControlLabel 
-                    value="approve" 
-                    control={<Radio size="small" sx={{ color: '#cbd5e1', '&.Mui-checked': { color: '#16a34a' } }} />} 
-                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#16a34a', display: 'flex', alignItems: 'center', gap: 0.5 }}><CheckCircleIcon sx={{ fontSize: 16 }} /> Approve Order</Typography>} 
+                  <FormControlLabel
+                    value="approve"
+                    control={<Radio size="small" sx={{ color: '#cbd5e1', '&.Mui-checked': { color: '#16a34a' } }} />}
+                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#16a34a', display: 'flex', alignItems: 'center', gap: 0.5 }}><CheckCircleIcon sx={{ fontSize: 16 }} /> Approve Order</Typography>}
                   />
-                  <FormControlLabel 
-                    value="reject" 
-                    control={<Radio size="small" sx={{ color: '#cbd5e1', '&.Mui-checked': { color: '#dc2626' } }} />} 
-                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#dc2626', display: 'flex', alignItems: 'center', gap: 0.5 }}><CancelIcon sx={{ fontSize: 16 }} /> Reject Order</Typography>} 
+                  <FormControlLabel
+                    value="reject"
+                    control={<Radio size="small" sx={{ color: '#cbd5e1', '&.Mui-checked': { color: '#dc2626' } }} />}
+                    label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#dc2626', display: 'flex', alignItems: 'center', gap: 0.5 }}><CancelIcon sx={{ fontSize: 16 }} /> Reject Order</Typography>}
                   />
                 </RadioGroup>
               </Grid>
             </Grid>
-
             <Divider />
 
             {/* Row 3: Group Name - packing size item entry */}
@@ -676,35 +1911,52 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 Group Name (Packing Size-wise Item Entry)
               </Typography>
               <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', mb: 2.5 }}>
-                <Select 
-                  displayEmpty 
-                  size="small" 
-                  value={procGroupSize}
-                  onChange={(e) => setProcGroupSize(e.target.value)}
-                  sx={{ borderRadius: 2.5, fontSize: '0.82rem', minWidth: '220px', textAlign: 'left' }}
-                >
-                  <MenuItem value="">Select Group / Packing Size</MenuItem>
-                  <MenuItem value="30 ml">Mother Tincture - 30 ml</MenuItem>
-                  <MenuItem value="100 ml">Dilution - 100 ml</MenuItem>
-                  <MenuItem value="25 GM">Biochemic - 25 GM</MenuItem>
-                  <MenuItem value="10 ml">3 Dilution - 10 ml</MenuItem>
-                </Select>
-                <Button 
-                  variant="outlined" 
+                <Autocomplete
+                  size="small"
+                  options={groupItems}
+                  getOptionLabel={(option) => option ? `${option.name} - ${option.packSize}` : ''}
+                  value={groupItems.find(g => g.id.toString() === procGroupSize) || null}
+                  onChange={(event, newValue) => {
+                    setProcGroupSize(newValue ? newValue.id.toString() : '');
+                  }}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      placeholder="Select Group / Packing Size"
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          borderRadius: 2.5,
+                          fontSize: '0.82rem'
+                        }
+                      }}
+                    />
+                  )}
+                  sx={{ width: 280 }}
+                />
+
+                <Button
+                  variant="outlined"
                   onClick={() => {
                     if (!procGroupSize) return;
-                    const sizeMap = {
-                      '30 ml': 'M',
-                      '100 ml': 'D',
-                      '25 GM': 'B',
-                      '10 ml': 'DD'
-                    };
-                    const name = sizeMap[procGroupSize] || 'M';
+                    const selectedItem = groupItems.find(g => g.id.toString() === procGroupSize);
+                    if (!selectedItem) return;
+                    let code = 'M';
+                    const nameLower = selectedItem.name.toLowerCase();
+                    if (nameLower.includes('tincture') || nameLower.includes('mother')) code = 'M';
+                    else if (nameLower.includes('dilution')) {
+                      if (nameLower.includes('3') || selectedItem.packSize === '10 ml') code = 'DD';
+                      else code = 'D';
+                    }
+                    else if (nameLower.includes('bio')) code = 'B';
+                    else {
+                      code = selectedItem.name.slice(0, 2).toUpperCase();
+                    }
                     const newGroup = {
                       id: Date.now(),
-                      name: name,
-                      size: procGroupSize,
-                      count: 1
+                      name: code,
+                      size: selectedItem.packSize,
+                      count: 1,
+                      remarks: ''
                     };
                     setProcGroups([...procGroups, newGroup]);
                     setProcGroupSize('');
@@ -715,12 +1967,11 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                   Add Group
                 </Button>
               </Box>
-
               <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
                 <Table size="small">
                   <TableHead sx={{ bgcolor: '#f8fafc' }}>
                     <TableRow>
-                      {['Group Name', 'Packing Size', 'Items Count', 'Action'].map(h => (
+                      {['Group Name', 'Packing Size', 'Items Count', 'Remarks', 'Action'].map(h => (
                         <TableCell key={h} align={h === 'Action' ? 'center' : 'left'} sx={{ color: '#475569', fontWeight: 800, fontSize: '0.74rem', py: 1 }}>{h}</TableCell>
                       ))}
                     </TableRow>
@@ -731,21 +1982,33 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                         <TableCell sx={{ fontWeight: 800, color: '#1e293b', py: 1 }}>{g.name}</TableCell>
                         <TableCell sx={{ fontWeight: 600, color: '#475569', py: 1 }}>{g.size}</TableCell>
                         <TableCell sx={{ py: 1 }}>
-                          <TextField 
-                            size="small" 
-                            type="number" 
-                            value={g.count} 
+                          <TextField
+                            size="small"
+                            type="number"
+                            value={g.count}
                             onChange={(e) => {
                               const updatedVal = Math.max(1, parseInt(e.target.value) || 1);
                               setProcGroups(procGroups.map(item => item.id === g.id ? { ...item, count: updatedVal } : item));
                             }}
-                            sx={{ width: '70px', '& .MuiOutlinedInput-root': { borderRadius: 1.5, fontSize: '0.78rem', height: '28px' } }} 
+                            sx={{ width: '70px', '& .MuiOutlinedInput-root': { borderRadius: 1.5, fontSize: '0.78rem', height: '28px' } }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ py: 1 }}>
+                          <TextField
+                            size="small"
+                            placeholder="Enter remarks..."
+                            value={g.remarks || ''}
+                            onChange={(e) => {
+                              const updatedVal = e.target.value;
+                              setProcGroups(procGroups.map(item => item.id === g.id ? { ...item, remarks: updatedVal } : item));
+                            }}
+                            sx={{ width: '180px', '& .MuiOutlinedInput-root': { borderRadius: 1.5, fontSize: '0.78rem', height: '28px' } }}
                           />
                         </TableCell>
                         <TableCell align="center" sx={{ py: 1 }}>
-                          <IconButton 
-                            size="small" 
-                            onClick={() => setProcGroups(procGroups.filter(item => item.id !== g.id))}
+                          <IconButton
+                            size="small"
+                            onClick={() => handleDeleteGroup(g)}
                             sx={{ color: '#dc2626', '&:hover': { bgcolor: 'rgba(220,38,38,0.06)' } }}
                           >
                             <DeleteIcon sx={{ fontSize: 16 }} />
@@ -755,7 +2018,7 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                     ))}
                     {procGroups.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={4} align="center" sx={{ py: 2, color: '#94a3b8', fontSize: '0.74rem' }}>
+                        <TableCell colSpan={5} align="center" sx={{ py: 2, color: '#94a3b8', fontSize: '0.74rem' }}>
                           No groups added. Select size and click Add Group.
                         </TableCell>
                       </TableRow>
@@ -764,9 +2027,7 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 </Table>
               </TableContainer>
             </Box>
-
             <Divider />
-
             {/* Row 4: Rejection Cause (Required if Rejected) */}
             <Box>
               <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e293b', mb: 1, display: 'flex', justifyContent: 'space-between' }}>
@@ -777,14 +2038,13 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 multiline
                 rows={2}
                 fullWidth
-                disabled={procOrderStatus === 'approve'}
+                disabled={activeOrder.status === 'Approved' || activeOrder.status === 'Cancelled'}
                 value={procRejectionCause}
                 onChange={(e) => setProcRejectionCause(e.target.value.slice(0, 250))}
                 placeholder="Enter rejection cause..."
                 sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2.5, fontSize: '0.8rem' } }}
               />
             </Box>
-
             {/* Row 5: Additional Remarks */}
             <Box>
               <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e293b', mb: 1, display: 'flex', justifyContent: 'space-between' }}>
@@ -801,15 +2061,36 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2.5, fontSize: '0.8rem' } }}
               />
             </Box>
-
             {/* Footer Actions buttons */}
             <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
               <Button
                 variant="contained"
                 fullWidth
-                onClick={() => {
-                  setOrders(orders.map(o => o.id === activeOrder.id ? { ...o, status: 'Approved', deptCategory: procOrderIdPart3, totalGroups: procGroups.length } : o));
-                  onBack();
+                onClick={async () => {
+                  const finalId = idGenerated
+                    ? `${procOrderIdPart1}/${procOrderIdPart2}/${procOrderIdPart3}`
+                    : (activeOrder.orderNo || '');
+                  try {
+                    const response = await fetch(`${API_BASE_URL}/api/orders/${activeOrder.dbId || activeOrder.id}/status`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        status: 'approved',
+                        remarks: procRemarks,
+                        orderNo: finalId,
+                        deptCategory: procOrderIdPart3,
+                        groups: procGroups
+                      })
+                    });
+                    if (response.ok) {
+                      onBack();
+                    } else {
+                      const err = await response.json();
+                      alert(err.message || 'Failed to approve order');
+                    }
+                  } catch (error) {
+                    alert('Error connecting to backend server');
+                  }
                 }}
                 startIcon={<CheckCircleIcon />}
                 sx={{ bgcolor: '#16a34a', color: 'white', textTransform: 'none', fontWeight: 800, fontSize: '0.85rem', height: 42, borderRadius: 2.5, boxShadow: 'none', '&:hover': { bgcolor: '#117b37', boxShadow: 'none' } }}
@@ -819,17 +2100,30 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
               <Button
                 variant="outlined"
                 fullWidth
-                onClick={() => {
-                  if (procOrderStatus !== 'reject') {
-                    setProcOrderStatus('reject');
-                    return;
-                  }
+                onClick={async () => {
                   if (!procRejectionCause.trim()) {
                     alert('Please enter rejection cause to reject the order.');
                     return;
                   }
-                  setOrders(orders.map(o => o.id === activeOrder.id ? { ...o, status: 'Cancelled' } : o));
-                  onBack();
+                  try {
+                    const response = await fetch(`${API_BASE_URL}/api/orders/${activeOrder.dbId || activeOrder.id}/status`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        status: 'cancelled',
+                        rejectionCause: procRejectionCause,
+                        remarks: procRejectionCause
+                      })
+                    });
+                    if (response.ok) {
+                      onBack();
+                    } else {
+                      const err = await response.json();
+                      alert(err.message || 'Failed to reject order');
+                    }
+                  } catch (error) {
+                    alert('Error connecting to backend server');
+                  }
                 }}
                 startIcon={<CancelIcon />}
                 sx={{ borderColor: '#dc2626', color: '#dc2626', textTransform: 'none', fontWeight: 700, fontSize: '0.85rem', height: 42, borderRadius: 2.5, '&:hover': { borderColor: '#b91c1c', bgcolor: 'rgba(220,38,38,0.04)' } }}
@@ -837,15 +2131,56 @@ const OrderProcessing = ({ selectedOrder, orders, setOrders, onBack }) => {
                 Reject Order
               </Button>
             </Box>
-
             <Typography sx={{ fontSize: '0.7rem', color: '#94a3b8', textAlign: 'left', fontWeight: 500, fontStyle: 'italic' }}>
               Note: After approving the order, the Order ID will be generated and order status will be updated. You can then print the order.
             </Typography>
           </Card>
         </Box>
       </Box>
+      {/* Delete Group Confirmation Dialog */}
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => !deletingGroup && setDeleteDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 4 } }}
+      >
+        <DialogTitle sx={{ fontWeight: 900, fontSize: '1rem', color: '#1e293b', pb: 1, pt: 2.5 }}>
+          🗑️ Delete Group
+        </DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: '0.88rem', color: '#64748b', fontWeight: 500 }}>
+            Are you sure you want to delete group <strong>{groupToDelete?.name} ({groupToDelete?.size})</strong>? This action cannot be undone.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+          <Button
+            onClick={() => setDeleteDialogOpen(false)}
+            disabled={deletingGroup}
+            variant="outlined"
+            sx={{ borderRadius: 2.5, textTransform: 'none', fontWeight: 700, fontSize: '0.85rem', borderColor: '#e2e8f0', color: '#64748b' }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleDeleteGroupConfirm}
+            disabled={deletingGroup}
+            variant="contained"
+            sx={{
+              borderRadius: 2.5,
+              textTransform: 'none',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+              boxShadow: 'none',
+              bgcolor: '#dc2626',
+              '&:hover': { bgcolor: '#b91c1c', boxShadow: 'none' }
+            }}
+          >
+            Yes, Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };
-
 export default OrderProcessing;

@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { API_BASE_URL } from '../config';
 import {
   Box,
   Typography,
@@ -22,16 +23,14 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 
 import CustomNotification from '../components/CustomNotification';
 
-const Payments = ({ partyDetails, setActiveTab }) => {
-  const [attachedFile, setAttachedFile] = useState({
-    name: 'payment_receipt_20052025.jpg',
-    size: '245 KB'
-  });
+const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) => {
+  const [attachedFile, setAttachedFile] = useState(null);
   const [docType, setDocType] = useState('Payment Receipt');
   const [amount, setAmount] = useState('');
   const [refNo, setRefNo] = useState('');
   const [notes, setNotes] = useState('');
   const [notification, setNotification] = useState({ open: false, title: '', message: '', type: 'success', onClose: null });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -47,15 +46,68 @@ const Payments = ({ partyDetails, setActiveTab }) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       const fileSizeKB = Math.round(file.size / 1024);
-      setAttachedFile({
-        name: file.name,
-        size: fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
-      });
+      const isImg = file.type.startsWith('image/');
+      
+      if (isImg) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const img = new Image();
+          img.src = event.target.result;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const MAX_WIDTH = 1024;
+            const MAX_HEIGHT = 1024;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > height) {
+              if (width > MAX_WIDTH) {
+                height *= MAX_WIDTH / width;
+                width = MAX_WIDTH;
+              }
+            } else {
+              if (height > MAX_HEIGHT) {
+                width *= MAX_HEIGHT / height;
+                height = MAX_HEIGHT;
+              }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.6);
+            
+            // Calculate size of base64 in KB
+            const stringLength = compressedBase64.length - 'data:image/jpeg;base64,'.length;
+            const sizeInBytes = 4 * Math.ceil(stringLength / 3) * 0.5624896;
+            const compressedSizeKB = Math.round(sizeInBytes / 1024);
+
+            setAttachedFile({
+              name: file.name,
+              size: `${compressedSizeKB} KB (Compressed)`,
+              base64: compressedBase64
+            });
+          };
+        };
+        reader.readAsDataURL(file);
+      } else {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setAttachedFile({
+            name: file.name,
+            size: fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`,
+            base64: reader.result
+          });
+        };
+        reader.readAsDataURL(file);
+      }
     }
   };
 
-  const handleSaveSubmission = () => {
-    if (!attachedFile) {
+  const handleSaveSubmission = async () => {
+    if (!attachedFile && docType !== 'Cash') {
       setNotification({
         open: true,
         title: 'Document Required',
@@ -65,13 +117,61 @@ const Payments = ({ partyDetails, setActiveTab }) => {
       });
       return;
     }
-    setNotification({
-      open: true,
-      title: 'Receipt Submitted!',
-      message: 'Congratulations! Your payment receipt has been successfully submitted to SCD Research Laboratory for verification.',
-      type: 'success',
-      onClose: () => setActiveTab('dashboard')
-    });
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        partyId: partyDetails?.id || 1,
+        partyName: partyDetails?.name || 'SELECT A PARTY',
+        partyCode: partyDetails?.code || 'N/A',
+        mrName: mrName || 'RAHUL',
+        mrCode: mrCode || 'rahuldasss',
+        docType,
+        amount: amount || null,
+        refNo: refNo || '',
+        notes: notes || '',
+        photoUrl: attachedFile?.base64 || '',
+        status: 'Pending'
+      };
+
+      const response = await fetch(`${API_BASE_URL}/api/payments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setNotification({
+          open: true,
+          title: 'Receipt Submitted!',
+          message: `Congratulations! Your payment receipt (${data.paymentNo || ''}) has been successfully submitted to SCD Research Laboratory for verification.`,
+          type: 'success',
+          onClose: () => setActiveTab(redirectTab || 'dashboard')
+        });
+      } else {
+        const errData = await response.json();
+        setNotification({
+          open: true,
+          title: 'Submission Failed',
+          message: errData.message || 'Server error. Failed to save payment submission.',
+          type: 'error',
+          onClose: null
+        });
+      }
+    } catch (err) {
+      setNotification({
+        open: true,
+        title: 'Submission Error',
+        message: 'Unable to connect to backend server. Please check connection and try again.',
+        type: 'error',
+        onClose: null
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -197,7 +297,7 @@ const Payments = ({ partyDetails, setActiveTab }) => {
             
             {/* SECTION A: Document Photo */}
             <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 1, display: 'block', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-              Document Photo <span style={{ color: '#ef4444' }}>*</span>
+              Document Photo {docType !== 'Cash' ? <span style={{ color: '#ef4444' }}>*</span> : '(Optional)'}
             </Typography>
 
             {/* Photo buttons grid */}
@@ -346,6 +446,7 @@ const Payments = ({ partyDetails, setActiveTab }) => {
                 <MenuItem value="Cheque Photo">Cheque Photo</MenuItem>
                 <MenuItem value="Bank Deposit Slip">Bank Deposit Slip</MenuItem>
                 <MenuItem value="UPI Screenshot">UPI Screenshot</MenuItem>
+                <MenuItem value="Cash">Cash</MenuItem>
               </Select>
             </Box>
 
@@ -378,7 +479,13 @@ const Payments = ({ partyDetails, setActiveTab }) => {
                   Ref # (Optional)
                 </Typography>
                 <TextField
-                  placeholder="Check/Order #"
+                  placeholder={
+                    docType === 'Cash' ? 'Receipt/Memo #' :
+                    docType === 'Cheque Photo' ? 'Cheque #' :
+                    docType === 'UPI Screenshot' ? 'UPI Transaction ID' :
+                    docType === 'Bank Deposit Slip' ? 'Slip Number / Ref #' :
+                    'Transaction ID / Ref #'
+                  }
                   value={refNo}
                   onChange={(e) => setRefNo(e.target.value)}
                   fullWidth
