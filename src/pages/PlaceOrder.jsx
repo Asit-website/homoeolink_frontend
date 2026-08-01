@@ -234,7 +234,8 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
         if (row.category === 'Bio') {
           const match = activeBios.find(p => p.name === itemName);
           if (match) {
-            updatedRow.bio = mapDilutionPotency(match.power);
+            const isBioPlus = itemName && (itemName.toUpperCase().startsWith('BIO PLUS') || itemName.toUpperCase().startsWith('BIOPLUS') || itemName.toUpperCase().startsWith('BIO-PLUS'));
+            updatedRow.bio = isBioPlus ? '' : mapDilutionPotency(match.power);
             const sizeFromName = extractPackSizeFromName(match.name);
             updatedRow.packing = mapBioPackSize(sizeFromName || match.packSize);
           }
@@ -277,7 +278,8 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
       if (!row.item) { setNotification({ open: true, title: 'Validation Error', message: 'Please select an item for each row.', type: 'error' }); return false; }
       if (!row.packing) { setNotification({ open: true, title: 'Validation Error', message: 'Please select a packing size for each row.', type: 'error' }); return false; }
       if (row.quantity <= 0) { setNotification({ open: true, title: 'Validation Error', message: 'Please enter a quantity greater than zero for each row.', type: 'error' }); return false; }
-      if (row.category === 'Bio' && !row.bio) { setNotification({ open: true, title: 'Validation Error', message: 'Please select Power for Bio items.', type: 'error' }); return false; }
+      const isBioPlus = row.category === 'Bio' && row.item && (row.item.toUpperCase().startsWith('BIO PLUS') || row.item.toUpperCase().startsWith('BIOPLUS') || row.item.toUpperCase().startsWith('BIO-PLUS'));
+      if (row.category === 'Bio' && !isBioPlus && !row.bio) { setNotification({ open: true, title: 'Validation Error', message: 'Please select Power for Bio items.', type: 'error' }); return false; }
       if (row.category === 'Dilution' && !row.dilution) { setNotification({ open: true, title: 'Validation Error', message: 'Please select Potency for Dilution items.', type: 'error' }); return false; }
       if (row.category === 'MT' && !row.mt) { setNotification({ open: true, title: 'Validation Error', message: 'Please select MT value for Mother Tincture items.', type: 'error' }); return false; }
     }
@@ -839,7 +841,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
  
                    {/* Potency / Power Dropdown */}
                   {showPotencyColumn() && <TableCell sx={{ py: 1.5 }}>
-                    {row.category === 'Patent' ? (
+                    {row.category === 'Patent' || (row.category === 'Bio' && row.item && (row.item.toUpperCase().startsWith('BIO PLUS') || row.item.toUpperCase().startsWith('BIOPLUS') || row.item.toUpperCase().startsWith('BIO-PLUS'))) ? (
                       <Box sx={{ color: '#94a3b8', fontSize: '0.85rem', fontWeight: 600, textAlign: 'center' }}>—</Box>
                     ) : (
                       <Autocomplete
@@ -959,110 +961,114 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
                 p: 2.2 
               }}
             >
-              {/* Item Card Header */}
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, borderBottom: '1px solid #f1f5f9', pb: 1.2 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#b71c1c' }}>
-                  Sl. No. {index + 1}
-                </Typography>
-                <IconButton 
-                  onClick={() => handleDeleteRow(row.id)}
-                  disabled={orderRows.length === 1}
-                  sx={{ color: '#94a3b8', '&:hover': { color: '#ef4444' } }}
-                  size="small"
-                >
-                  <DeleteIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Box>
-
-              {/* Form fields grid for mobile */}
-              <Grid container spacing={2}>
-                {/* Item Select */}
-                <Grid item xs={12}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Item <span style={{color:'#d32f2f'}}>*</span>
-                  </Typography>
-                  <Autocomplete
-                    size="small"
-                    options={getItemOptions(row.category)}
-                    value={row.item || null}
-                    onChange={(event, newValue) => {
-                      handleItemChange(row.id, newValue || '');
-                    }}
-                    disabled={!row.category}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        placeholder={row.category ? "Search Item..." : "Select Category First"}
+              {(() => {
+                const isBioPlusItem = row.category === 'Bio' && row.item && (row.item.toUpperCase().startsWith('BIO PLUS') || row.item.toUpperCase().startsWith('BIOPLUS') || row.item.toUpperCase().startsWith('BIO-PLUS'));
+                return (
+                  <>
+                    {/* Item Card Header */}
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, borderBottom: '1px solid #f1f5f9', pb: 1.2 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#b71c1c' }}>
+                        Sl. No. {index + 1}
+                      </Typography>
+                      <IconButton 
+                        onClick={() => handleDeleteRow(row.id)}
+                        disabled={orderRows.length === 1}
+                        sx={{ color: '#94a3b8', '&:hover': { color: '#ef4444' } }}
                         size="small"
-                        sx={{ 
-                          '& .MuiOutlinedInput-root': { 
-                            borderRadius: 2, 
-                            fontSize: '0.85rem' 
-                          } 
-                        }}
-                      />
-                    )}
-                    fullWidth
-                  />
-                </Grid>
+                      >
+                        <DeleteIcon sx={{ fontSize: 18 }} />
+                      </IconButton>
+                    </Box>
 
-                {/* Category Select */}
-                <Grid item xs={12}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Category <span style={{color:'#d32f2f'}}>*</span>
-                  </Typography>
-                  <Select
-                    value={row.category}
-                    onChange={(e) => handleCategoryChange(row.id, e.target.value)}
-                    displayEmpty
-                    fullWidth
-                    size="small"
-                    sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-                    <MenuItem value="Bio">Bio</MenuItem>
-                    <MenuItem value="Dilution">Dilution</MenuItem>
-                    <MenuItem value="MT">MT</MenuItem>
-                    <MenuItem value="Patent">Patent</MenuItem>
-                  </Select>
-                </Grid>
-
-                {/* Potency / Power Select */}
-                {row.category !== 'Patent' && row.category && (
-                  <Grid item xs={6}>
-                    <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                      {row.category === 'Bio' ? 'Power' : 'Potency'} <span style={{color:'#d32f2f'}}>*</span>
-                    </Typography>
-                    <Autocomplete
-                      size="small"
-                      options={getPotencyOptions(row.category)}
-                      value={getPotencyValue(row)}
-                      onChange={(event, newValue) => {
-                        handlePotencyChange(row.id, row.category, newValue);
-                      }}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          placeholder="Select Potency"
+                    {/* Form fields grid for mobile */}
+                    <Grid container spacing={2}>
+                      {/* Item Select */}
+                      <Grid item xs={12}>
+                        <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                          Item <span style={{color:'#d32f2f'}}>*</span>
+                        </Typography>
+                        <Autocomplete
                           size="small"
-                          sx={{ 
-                            '& .MuiOutlinedInput-root': { 
-                              borderRadius: 2, 
-                              fontSize: '0.85rem' 
-                            } 
+                          options={getItemOptions(row.category)}
+                          value={row.item || null}
+                          onChange={(event, newValue) => {
+                            handleItemChange(row.id, newValue || '');
                           }}
+                          disabled={!row.category}
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              placeholder={row.category ? "Search Item..." : "Select Category First"}
+                              size="small"
+                              sx={{ 
+                                '& .MuiOutlinedInput-root': { 
+                                  borderRadius: 2, 
+                                  fontSize: '0.85rem' 
+                                } 
+                              }}
+                            />
+                          )}
+                          fullWidth
                         />
-                      )}
-                      fullWidth
-                    />
-                  </Grid>
-                )}
+                      </Grid>
 
-                {/* Packing Size Select */}
-                <Grid item xs={row.category !== 'Patent' && row.category ? 6 : 12}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
-                    Packing Size <span style={{color:'#d32f2f'}}>*</span>
-                  </Typography>
+                      {/* Category Select */}
+                      <Grid item xs={12}>
+                        <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                          Category <span style={{color:'#d32f2f'}}>*</span>
+                        </Typography>
+                        <Select
+                          value={row.category}
+                          onChange={(e) => handleCategoryChange(row.id, e.target.value)}
+                          displayEmpty
+                          fullWidth
+                          size="small"
+                          sx={{ borderRadius: 2, fontSize: '0.85rem' }}
+                        >
+                          <MenuItem value="">Select</MenuItem>
+                          <MenuItem value="Bio">Bio</MenuItem>
+                          <MenuItem value="Dilution">Dilution</MenuItem>
+                          <MenuItem value="MT">MT</MenuItem>
+                          <MenuItem value="Patent">Patent</MenuItem>
+                        </Select>
+                      </Grid>
+
+                      {/* Potency / Power Select */}
+                      {row.category !== 'Patent' && !isBioPlusItem && row.category && (
+                        <Grid item xs={6}>
+                          <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                            {row.category === 'Bio' ? 'Power' : 'Potency'} <span style={{color:'#d32f2f'}}>*</span>
+                          </Typography>
+                          <Autocomplete
+                            size="small"
+                            options={getPotencyOptions(row.category)}
+                            value={getPotencyValue(row)}
+                            onChange={(event, newValue) => {
+                              handlePotencyChange(row.id, row.category, newValue);
+                            }}
+                            renderInput={(params) => (
+                              <TextField
+                                {...params}
+                                placeholder="Select Potency"
+                                size="small"
+                                sx={{ 
+                                  '& .MuiOutlinedInput-root': { 
+                                    borderRadius: 2, 
+                                    fontSize: '0.85rem' 
+                                  } 
+                                }}
+                              />
+                            )}
+                            fullWidth
+                          />
+                        </Grid>
+                      )}
+
+                      {/* Packing Size Select */}
+                      <Grid item xs={row.category !== 'Patent' && !isBioPlusItem && row.category ? 6 : 12}>
+                        <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 0.8, display: 'block' }}>
+                          Packing Size <span style={{color:'#d32f2f'}}>*</span>
+                        </Typography>
                   <Autocomplete
                     size="small"
                     options={getPackingOptions(row)}
@@ -1124,8 +1130,11 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
                     inputProps={{ style: { fontSize: '0.85rem', padding: '8.5px 10px' } }}
                     sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
                   />
-                </Grid>
-              </Grid>
+                    </Grid>
+                  </Grid>
+                </>
+              );
+            })()}
             </Card>
           ))}
         </Box>

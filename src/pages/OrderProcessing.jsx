@@ -112,7 +112,28 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     if (Array.isArray(defaultMock)) return defaultMock;
     return [];
   };
-  const orderItems = getOrderItemsArray()
+  const getSortedItems = (items) => {
+    if (!Array.isArray(items)) return [];
+    const categoryOrder = {
+      'bio': 1,
+      'dilution': 2,
+      'mt': 3,
+      'mother tincture': 3,
+      'patent': 4
+    };
+    return [...items].sort((a, b) => {
+      const catA = (a.category || '').toLowerCase().trim();
+      const catB = (b.category || '').toLowerCase().trim();
+      const orderA = categoryOrder[catA] || 99;
+      const orderB = categoryOrder[catB] || 99;
+      if (orderA !== orderB) return orderA - orderB;
+      
+      const nameA = (a.item || a.name || a.itemName || '').toLowerCase();
+      const nameB = (b.item || b.name || b.itemName || '').toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
+  };
+  const orderItems = getSortedItems(getOrderItemsArray());
 
   const getNextSequentialOrderNo = () => {
     if (!orders || orders.length === 0) return 'SCDORD001';
