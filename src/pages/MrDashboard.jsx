@@ -7,6 +7,7 @@ import PlaceOrder from './PlaceOrder';
 import Payments from './Payments';
 import MyOrders from './MyOrders';
 import MyPayments from './MyPayments';
+import { API_BASE_URL } from '../config';
 import {
   Box,
   Typography,
@@ -17,7 +18,10 @@ import {
   CardContent,
   Grid,
   Button,
-  Drawer
+  Drawer,
+  Menu,
+  MenuItem,
+  Divider
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationsIcon from '@mui/icons-material/Notifications';
@@ -30,7 +34,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import HeadphonesIcon from '@mui/icons-material/Headphones';
 import LockIcon from '@mui/icons-material/Lock';
 
-const MrDashboard = ({ userId, userName, onLogout }) => {
+const MrDashboard = ({ userId, userName, userPhotoUrl, dbId, onLogout }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -91,6 +95,83 @@ const MrDashboard = ({ userId, userName, onLogout }) => {
 
   const mrCode = userId || 'MR1258';
   const mrName = userName || (userId === 'MR1258' ? 'Asit Mandal' : userId);
+
+  // Header profile picture (from login session, with DB fallback for older sessions)
+  const [headerPhotoUrl, setHeaderPhotoUrl] = useState(userPhotoUrl || '');
+  useEffect(() => {
+    setHeaderPhotoUrl(userPhotoUrl || '');
+    const profileId = dbId || userId;
+    if (!profileId) return;
+    fetch(`${API_BASE_URL}/api/users/${profileId}`)
+      .then(res => res.ok ? res.json() : null)
+      .then(profile => {
+        if (profile && profile.photoUrl) setHeaderPhotoUrl(profile.photoUrl);
+      })
+      .catch(error => console.error('Error loading header profile photo:', error));
+  }, [dbId, userId, userPhotoUrl]);
+
+  // --- REAL-TIME NOTIFICATIONS LOGIC FOR MR PORTAL ---
+  const [notifications, setNotifications] = useState([]);
+  const [notiAnchorEl, setNotiAnchorEl] = useState(null);
+
+  useEffect(() => {
+    const fetchNotifications = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/notifications?mrCode=${mrCode}`);
+        if (res.ok) {
+          const data = await res.json();
+          setNotifications(data || []);
+        }
+      } catch (err) {
+        console.error('Failed to fetch notifications:', err);
+      }
+    };
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 10000); // Poll every 10 seconds
+    return () => clearInterval(interval);
+  }, [mrCode]);
+
+  const unreadCount = notifications.filter(n => !n.isRead).length;
+
+  const handleBellClick = (event) => {
+    setNotiAnchorEl(event.currentTarget);
+  };
+
+  const handleNotiClose = () => {
+    setNotiAnchorEl(null);
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/read-all`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mrCode })
+      });
+      if (res.ok) {
+        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      }
+    } catch (err) {
+      console.error('Failed to mark all as read:', err);
+    }
+  };
+
+  const handleNotificationItemClick = async (n) => {
+    if (!n.isRead) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/notifications/${n.id}/read`, {
+          method: 'PUT'
+        });
+        if (res.ok) {
+          setNotifications(prev => prev.map(item => item.id === n.id ? { ...item, isRead: true } : item));
+        }
+      } catch (err) {
+        console.error('Failed to mark notification as read:', err);
+      }
+    }
+    navigateTab('my_orders');
+    handleNotiClose();
+  };
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -213,15 +294,15 @@ const MrDashboard = ({ userId, userName, onLogout }) => {
             </Box>
 
             {/* Notification Bell */}
-            <IconButton size="medium" sx={{ color: '#64748b', bgcolor: '#f8fafc', p: 1, '&:hover': { bgcolor: '#f1f5f9' } }}>
-              <Badge badgeContent={5} color="error" sx={{ '& .MuiBadge-badge': { fontWeight: 'bold' } }}>
+            <IconButton onClick={handleBellClick} size="medium" sx={{ color: '#64748b', bgcolor: '#f8fafc', p: 1, '&:hover': { bgcolor: '#f1f5f9' } }}>
+              <Badge badgeContent={unreadCount} color="error" sx={{ '& .MuiBadge-badge': { fontWeight: 'bold' } }}>
                 <NotificationsIcon sx={{ fontSize: 20 }} />
               </Badge>
             </IconButton>
 
             {/* Profile Avatar */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderLeft: '1px solid #e2e8f0', pl: 3.5 }}>
-              <Avatar sx={{ bgcolor: '#d32f2f', fontWeight: 800, width: 36, height: 36, fontSize: '0.95rem' }}>
+              <Avatar src={headerPhotoUrl || undefined} alt={`${mrName} profile photo`} sx={{ bgcolor: '#d32f2f', fontWeight: 800, width: 36, height: 36, fontSize: '0.95rem' }}>
                 {mrName.charAt(0)}
               </Avatar>
               <Box sx={{ textAlign: 'left' }}>
@@ -253,8 +334,8 @@ const MrDashboard = ({ userId, userName, onLogout }) => {
             
             <img src={drScdLogoImg} alt="DR. S.C. DEB Logo" style={{ height: '40px', width: 'auto' }} />
             
-            <IconButton sx={{ color: '#d32f2f' }}>
-              <Badge badgeContent={5} color="error">
+            <IconButton onClick={handleBellClick} sx={{ color: '#d32f2f' }}>
+              <Badge badgeContent={unreadCount} color="error">
                 <NotificationsIcon />
               </Badge>
             </IconButton>
@@ -308,7 +389,7 @@ const MrDashboard = ({ userId, userName, onLogout }) => {
                   <Grid container alignItems="center" spacing={3}>
                     <Grid item xs={12} sm={8}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5 }}>
-                        <Avatar sx={{ 
+                        <Avatar src={headerPhotoUrl || undefined} alt={`${mrName} profile photo`} sx={{ 
                           bgcolor: 'rgba(255,255,255,0.15)', 
                           color: 'white', 
                           width: { xs: 56, md: 68 }, 
@@ -615,6 +696,89 @@ const MrDashboard = ({ userId, userName, onLogout }) => {
         </Box>
 
       </Box>
+
+      {/* Real-time Notifications Popover Menu */}
+      <Menu
+        anchorEl={notiAnchorEl}
+        open={Boolean(notiAnchorEl)}
+        onClose={handleNotiClose}
+        PaperProps={{
+          sx: {
+            width: 340,
+            maxHeight: 450,
+            boxShadow: '0 10px 30px -5px rgba(0,0,0,0.1), 0 8px 20px -6px rgba(0,0,0,0.05)',
+            borderRadius: 3,
+            mt: 1.5,
+            border: '1px solid #e2e8f0',
+            overflow: 'hidden'
+          }
+        }}
+        transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+        anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+      >
+        <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+          <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 1 }}>
+            Notifications
+            {unreadCount > 0 && (
+              <Box sx={{ bgcolor: '#ef4444', color: 'white', fontSize: '0.68rem', fontWeight: 900, px: 1, py: 0.2, borderRadius: '50%', minWidth: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {unreadCount}
+              </Box>
+            )}
+          </Typography>
+          {unreadCount > 0 && (
+            <Button 
+              size="small" 
+              onClick={handleMarkAllRead} 
+              sx={{ textTransform: 'none', fontWeight: 800, fontSize: '0.72rem', color: '#d32f2f', p: 0, '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}
+            >
+              Mark all read
+            </Button>
+          )}
+        </Box>
+        
+        <Box sx={{ maxHeight: 380, overflowY: 'auto' }}>
+          {notifications.length === 0 ? (
+            <Box sx={{ p: 4, textAlign: 'center', color: '#94a3b8' }}>
+              <NotificationsIcon sx={{ fontSize: 32, mb: 1, color: '#cbd5e1' }} />
+              <Typography sx={{ fontSize: '0.78rem', fontWeight: 600 }}>No notifications yet</Typography>
+            </Box>
+          ) : (
+            notifications.map((n) => {
+              const isUnread = !n.isRead;
+              const formattedTime = new Date(n.createdAt).toLocaleString('en-GB');
+              return (
+                <MenuItem
+                  key={n.id}
+                  onClick={() => handleNotificationItemClick(n)}
+                  sx={{
+                    whiteSpace: 'normal',
+                    bgcolor: isUnread ? 'rgba(211, 47, 47, 0.02)' : 'transparent',
+                    borderLeft: isUnread ? '4px solid #d32f2f' : '4px solid transparent',
+                    py: 1.6,
+                    px: 2.2,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 0.5,
+                    borderBottom: '1px solid #f1f5f9',
+                    '&:hover': { bgcolor: '#f8fafc' }
+                  }}
+                >
+                  <Typography sx={{ fontWeight: 900, color: n.type === 'error' ? '#ef4444' : (n.type === 'success' ? '#16a34a' : '#2563eb'), textTransform: 'uppercase', fontSize: '0.62rem', letterSpacing: 0.5 }}>
+                    {n.title}
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.76rem', color: '#334155', fontWeight: isUnread ? 800 : 500, lineHeight: 1.4 }}>
+                    {n.message}
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.65rem', color: '#94a3b8', mt: 0.5, fontWeight: 600 }}>
+                    {formattedTime}
+                  </Typography>
+                </MenuItem>
+              );
+            })
+          )}
+        </Box>
+      </Menu>
 
     </Box>
   );

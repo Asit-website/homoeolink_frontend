@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE_URL } from '../config';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Chip, IconButton, TextField,
-  Select, MenuItem, InputAdornment, Drawer, Grid, Button
+  Select, MenuItem, InputAdornment, Drawer, Grid, Button, Dialog,
+  DialogTitle, DialogContent, DialogActions, Divider
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -11,6 +12,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 
 const initialOrders = [
   {
@@ -32,7 +35,7 @@ const initialOrders = [
   },
   {
     id: 'SCDORD003', date: '19 May 2025', time: '11:05 AM', partyName: 'NEW LIFE MEDICALS', city: 'Muzaffarpur, Bihar',
-    status: 'Dispatched', lastUpdated: '20 May 2025, 09:00 AM',
+    status: 'Dispatched from Lab', lastUpdated: '20 May 2025, 09:00 AM',
     items: [
       { name: 'Pulsatilla', category: 'MT', mt: 'Q', packing: '450ml', qty: 15 },
       { name: 'Aconitum Napellus', category: 'Dilution', dilution: '6X', packing: '10ml', qty: 8 },
@@ -41,7 +44,7 @@ const initialOrders = [
   },
   {
     id: 'SCDORD004', date: '18 May 2025', time: '03:40 PM', partyName: 'MAA DURGA MEDICAL', city: 'Purnia, Bihar',
-    status: 'Delivered', lastUpdated: '21 May 2025, 02:00 PM',
+    status: 'Dispatched from Company', lastUpdated: '21 May 2025, 02:00 PM',
     items: [
       { name: 'Bryonia Alba', category: 'Dilution', dilution: '1M', packing: '450ml', qty: 25 },
     ],
@@ -61,8 +64,8 @@ const getStatusStyles = (status) => {
   switch (status) {
     case 'Pending': return { bgcolor: '#fff7ed', color: '#ea580c', border: '1px solid #ffedd5' };
     case 'Approved': return { bgcolor: '#f0fdf4', color: '#16a34a', border: '1px solid #dcfce7' };
-    case 'Dispatched': return { bgcolor: '#eff6ff', color: '#2563eb', border: '1px solid #dbeafe' };
-    case 'Delivered': return { bgcolor: '#f0fdf4', color: '#15803d', border: '1px solid #dcfce7' };
+    case 'Dispatched from Lab': return { bgcolor: '#eff6ff', color: '#2563eb', border: '1px solid #dbeafe' };
+    case 'Dispatched from Company': return { bgcolor: '#f0fdf4', color: '#15803d', border: '1px solid #dcfce7' };
     case 'Cancelled': return { bgcolor: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' };
     default: return { bgcolor: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0' };
   }
@@ -74,23 +77,93 @@ const MyOrders = ({ mrCode }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [showGroupsPopup, setShowGroupsPopup] = useState(false);
+
 
   const getItemsList = (items) => {
-    if (!items) return [];
-    if (typeof items === 'string') {
+    let arr = [];
+    if (!items) {
+      arr = [];
+    } else if (typeof items === 'string') {
       try {
-        return JSON.parse(items);
+        arr = JSON.parse(items);
       } catch (e) {
-        return [];
+        arr = [];
       }
+    } else {
+      arr = items;
     }
-    return items;
+    if (!Array.isArray(arr)) arr = [];
+    const categoryOrder = { 'bio': 1, 'dilution': 2, 'mt': 3, 'mother tincture': 3, 'patent': 4 };
+    return [...arr].sort((a, b) => {
+      const catA = (a.category || '').toLowerCase().trim();
+      const catB = (b.category || '').toLowerCase().trim();
+      const orderA = categoryOrder[catA] || 99;
+      const orderB = categoryOrder[catB] || 99;
+      if (orderA !== orderB) return orderA - orderB;
+      const nameA = (a.item || a.name || a.itemName || '').toLowerCase();
+      const nameB = (b.item || b.name || b.itemName || '').toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
   };
 
   const getCleanOrderNo = (orderNo) => {
     if (!orderNo) return '';
     return orderNo.includes('/') ? orderNo.split('/')[0] : orderNo;
   };
+
+  const getGroupsList = (order) => {
+    let groups = order?.groups;
+    if (groups && typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch (e) { groups = null; }
+    }
+    if (!Array.isArray(groups)) groups = [];
+    return groups;
+  };
+
+  const getOrderPhotos = (order) => {
+    const arr = [];
+    if (!order) return arr;
+    let photos = order.photos;
+    if (photos && typeof photos === 'string') {
+      try { photos = JSON.parse(photos); } catch (e) { photos = null; }
+    }
+    if (Array.isArray(photos)) {
+      photos.forEach(p => { if (p) arr.push(p); });
+    }
+    if (order.photoUrl && !arr.includes(order.photoUrl)) {
+      arr.push(order.photoUrl);
+    }
+    return arr;
+  };
+
+  const isPdfFile = (url) => {
+    if (!url) return false;
+    return url.startsWith('data:application/pdf') || url.toLowerCase().includes('.pdf') || url.toLowerCase().includes('application/pdf') || url.startsWith('data:octet-stream');
+  };
+
+  // Convert base64 PDF to Blob URL so Chrome can render large PDFs in iframes
+  const currentPdfBlobUrl = useMemo(() => {
+    if (!selectedOrder) return null;
+    const photos = getOrderPhotos(selectedOrder);
+    const current = photos[photoIndex] || photos[0];
+    if (!current) return null;
+    const isPdf = current.startsWith('data:application/pdf') || current.startsWith('data:octet-stream');
+    if (!isPdf) return null;
+    try {
+      const [header, base64Data] = current.split(',');
+      const mimeMatch = header.match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : 'application/pdf';
+      const byteChars = atob(base64Data);
+      const byteNumbers = new Uint8Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+      const blob = new Blob([byteNumbers], { type: mime });
+      return URL.createObjectURL(blob);
+    } catch (e) {
+      return null;
+    }
+  }, [selectedOrder, photoIndex]);
 
   useEffect(() => {
     const fetchOrders = async () => {
@@ -125,8 +198,8 @@ const MyOrders = ({ mrCode }) => {
     total: orders.length,
     pending: orders.filter(o => o.status === 'Pending').length,
     approved: orders.filter(o => o.status === 'Approved').length,
-    dispatched: orders.filter(o => o.status === 'Dispatched').length,
-    delivered: orders.filter(o => o.status === 'Delivered').length,
+    dispatched: orders.filter(o => o.status === 'Dispatched from Lab').length,
+    delivered: orders.filter(o => o.status === 'Dispatched from Company').length,
   };
 
   return (
@@ -143,7 +216,7 @@ const MyOrders = ({ mrCode }) => {
           { label: 'TOTAL ORDERS', value: stats.total, color: '#0d47a1', bg: '#e3f2fd', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#0d47a1' }} /> },
           { label: 'PENDING', value: stats.pending, color: '#ea580c', bg: '#fff7ed', icon: <CalendarTodayIcon sx={{ fontSize: 22, color: '#ea580c' }} /> },
           { label: 'APPROVED', value: stats.approved, color: '#16a34a', bg: '#f0fdf4', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#16a34a' }} /> },
-          { label: 'DISPATCHED', value: stats.dispatched, color: '#2563eb', bg: '#eff6ff', icon: <LocalShippingIcon sx={{ fontSize: 22, color: '#2563eb' }} /> },
+          { label: 'DISPATCHED FROM LAB', value: stats.dispatched, color: '#2563eb', bg: '#eff6ff', icon: <LocalShippingIcon sx={{ fontSize: 22, color: '#2563eb' }} /> },
         ].map((s, i) => (
           <Card key={i} sx={{ border: '1px solid #e2e8f0', borderRadius: 2 }}>
             <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: '16px !important', px: 2 }}>
@@ -178,8 +251,8 @@ const MyOrders = ({ mrCode }) => {
           <MenuItem value="">All Status</MenuItem>
           <MenuItem value="Pending">Pending</MenuItem>
           <MenuItem value="Approved">Approved</MenuItem>
-          <MenuItem value="Dispatched">Dispatched</MenuItem>
-          <MenuItem value="Delivered">Delivered</MenuItem>
+          <MenuItem value="Dispatched from Lab">Dispatched from Lab</MenuItem>
+          <MenuItem value="Dispatched from Company">Dispatched from Company</MenuItem>
           <MenuItem value="Cancelled">Cancelled</MenuItem>
         </Select>
         <Button
@@ -225,7 +298,7 @@ const MyOrders = ({ mrCode }) => {
                   <Chip label={order.status} size="small" sx={{ fontWeight: 700, fontSize: '0.72rem', ...getStatusStyles(order.status) }} />
                 </TableCell>
                 <TableCell align="center">
-                  <IconButton onClick={() => setSelectedOrder(order)} sx={{ color: '#0d47a1', '&:hover': { bgcolor: '#e3f2fd' } }}>
+                  <IconButton onClick={() => { setSelectedOrder(order); setPhotoIndex(0); }} sx={{ color: '#0d47a1', '&:hover': { bgcolor: '#e3f2fd' } }}>
                     <VisibilityIcon sx={{ fontSize: 18 }} />
                   </IconButton>
                 </TableCell>
@@ -259,7 +332,17 @@ const MyOrders = ({ mrCode }) => {
                     <Typography sx={{ fontSize: '0.7rem', opacity: 0.8, fontWeight: 600 }}>ORDER ID</Typography>
                     <Typography sx={{ fontWeight: 900, fontSize: '1.1rem' }}>{getCleanOrderNo(selectedOrder.orderNo)}</Typography>
                   </Box>
-                  <Chip label={selectedOrder.status} size="small" sx={{ fontWeight: 700, bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)' }} />
+                  <Chip
+                    label={selectedOrder.status}
+                    size="small"
+                    onClick={selectedOrder.status === 'Dispatched from Lab' ? () => setShowGroupsPopup(true) : undefined}
+                    sx={{ fontWeight: 700, bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)', ...(selectedOrder.status === 'Dispatched from Lab' ? { cursor: 'pointer' } : {}) }}
+                  />
+                  {selectedOrder.status === 'Dispatched from Lab' && (
+                    <IconButton onClick={() => setShowGroupsPopup(true)} sx={{ color: '#fff', p: 0.5, '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' } }} title="View Group Items">
+                      <ReceiptLongIcon sx={{ fontSize: 18 }} />
+                    </IconButton>
+                  )}
                 </Box>
               </CardContent>
             </Card>
@@ -324,11 +407,11 @@ const MyOrders = ({ mrCode }) => {
               </Card>
             )}
 
-            {selectedOrder.attachment && (
+            {(selectedOrder.attachment || getOrderPhotos(selectedOrder).length > 0) && (
               <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 2, mb: 2 }}>
                 <CardContent>
                   <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', mb: 1, textTransform: 'uppercase' }}>Attachment</Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.5, bgcolor: '#f8fafc', borderRadius: 1.5, mb: selectedOrder.photoUrl ? 1.5 : 0 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.5, bgcolor: '#f8fafc', borderRadius: 1.5, mb: getOrderPhotos(selectedOrder).length > 0 ? 1.5 : 0 }}>
                     <Box sx={{ width: 36, height: 36, borderRadius: 1, bgcolor: '#e3f2fd', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <ReceiptLongIcon sx={{ fontSize: 18, color: '#0d47a1' }} />
                     </Box>
@@ -337,33 +420,62 @@ const MyOrders = ({ mrCode }) => {
                       <Typography sx={{ fontSize: '0.68rem', color: '#94a3b8' }}>Order Photo</Typography>
                     </Box>
                   </Box>
-                  {selectedOrder.photoUrl && (
+                  {getOrderPhotos(selectedOrder).length > 0 && (
                     <>
-                      <Box sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden', bgcolor: '#f8fafc', p: 0.5, textAlign: 'center' }}>
-                        {(() => {
-                          const isPdf = selectedOrder.photoUrl.startsWith('data:application/pdf') || selectedOrder.photoUrl.toLowerCase().includes('.pdf') || selectedOrder.photoUrl.startsWith('data:octet-stream');
-                          return isPdf ? (
-                            <iframe 
-                              src={selectedOrder.photoUrl} 
-                              title="Order Sheet Attachment PDF" 
-                              style={{ width: '100%', height: '240px', border: 'none', borderRadius: 6, display: 'block' }} 
-                            />
-                          ) : (
-                            <img 
-                              src={selectedOrder.photoUrl} 
-                              alt="Order Sheet Attachment" 
-                              style={{ maxWidth: '100%', maxHeight: '240px', objectFit: 'contain', borderRadius: 6, display: 'block', margin: '0 auto' }} 
-                            />
-                          );
-                        })()}
-                      </Box>
+                      {(() => {
+                        const photos = getOrderPhotos(selectedOrder);
+                        const current = photos[photoIndex] || photos[0];
+                        const safeIndex = photoIndex < photos.length ? photoIndex : 0;
+                        const isPdf = isPdfFile(current);
+                        return (
+                          <Box sx={{ position: 'relative', border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden', bgcolor: '#f8fafc', p: 0.5 }}>
+                            {isPdf ? (
+                              <iframe
+                                src={currentPdfBlobUrl || current}
+                                title="Order Sheet Attachment PDF"
+                                style={{ width: '100%', height: '240px', border: 'none', borderRadius: 6, display: 'block' }}
+                              />
+                            ) : (
+                              <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <img
+                                  src={current}
+                                  alt="Order Sheet Attachment"
+                                  style={{ maxWidth: '100%', maxHeight: '240px', objectFit: 'contain', borderRadius: 6, display: 'block', margin: '0 auto' }}
+                                />
+                              </Box>
+                            )}
+                            {photos.length > 1 && <>
+                              <IconButton onClick={() => setPhotoIndex((safeIndex - 1 + photos.length) % photos.length)} sx={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', zIndex: 2, bgcolor: 'rgba(255,255,255,0.92)', color: '#0d47a1', boxShadow: 1, '&:hover': { bgcolor: '#fff' } }}><ChevronLeftIcon /></IconButton>
+                              <IconButton onClick={() => setPhotoIndex((safeIndex + 1) % photos.length)} sx={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', zIndex: 2, bgcolor: 'rgba(255,255,255,0.92)', color: '#0d47a1', boxShadow: 1, '&:hover': { bgcolor: '#fff' } }}><ChevronRightIcon /></IconButton>
+                            </>}
+                            {photos.length > 1 && (
+                              <Box sx={{ textAlign: 'center', py: 0.5 }}>
+                                <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569' }}>
+                                  {safeIndex + 1} / {photos.length}
+                                </Typography>
+                              </Box>
+                            )}
+                          </Box>
+                        );
+                      })()}
+                      {(() => {
+                        const photos = getOrderPhotos(selectedOrder);
+                        return photos.length > 1 && <Box sx={{ display: 'flex', gap: 1, mt: 1.25, overflowX: 'auto', pb: 0.5 }}>
+                          {photos.map((photo, index) => {
+                            const pdf = isPdfFile(photo);
+                            return <Box key={`${index}-${photo.slice(0, 24)}`} onClick={() => setPhotoIndex(index)} sx={{ width: 76, height: 58, flexShrink: 0, border: photoIndex === index ? '2px solid #0d47a1' : '1px solid #cbd5e1', borderRadius: 1.5, cursor: 'pointer', overflow: 'hidden', bgcolor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              {pdf ? <Box sx={{ textAlign: 'center' }}><ReceiptLongIcon sx={{ color: '#d32f2f', fontSize: 24 }} /><Typography sx={{ fontSize: '0.55rem', fontWeight: 800, display: 'block' }}>PDF {index + 1}</Typography></Box> : <img src={photo} alt={`Attachment ${index + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                            </Box>;
+                          })}
+                        </Box>;
+                      })()}
                       <Box sx={{ mt: 1, textAlign: 'right' }}>
-                        <a 
-                          href={selectedOrder.photoUrl} 
-                          download={`order_photo_${selectedOrder.dbId || selectedOrder.id}.${(selectedOrder.photoUrl.startsWith('data:application/pdf') || selectedOrder.photoUrl.toLowerCase().includes('.pdf') || selectedOrder.photoUrl.startsWith('data:octet-stream')) ? 'pdf' : 'jpg'}`} 
+                        <a
+                          href={getOrderPhotos(selectedOrder)[photoIndex] || getOrderPhotos(selectedOrder)[0]}
+                          download={`order_photo_${selectedOrder.dbId || selectedOrder.id}.${isPdfFile(getOrderPhotos(selectedOrder)[photoIndex] || getOrderPhotos(selectedOrder)[0]) ? 'pdf' : 'jpg'}`}
                           style={{ fontSize: '0.72rem', color: '#0d47a1', textDecoration: 'none', fontWeight: 800 }}
                         >
-                          Download Full {(selectedOrder.photoUrl.startsWith('data:application/pdf') || selectedOrder.photoUrl.toLowerCase().includes('.pdf') || selectedOrder.photoUrl.startsWith('data:octet-stream')) ? 'PDF' : 'Photo'}
+                          Download Full {isPdfFile(getOrderPhotos(selectedOrder)[photoIndex] || getOrderPhotos(selectedOrder)[0]) ? 'PDF' : 'Photo'}
                         </a>
                       </Box>
                     </>
@@ -375,12 +487,20 @@ const MyOrders = ({ mrCode }) => {
             <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 2 }}>
               <CardContent>
                 <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', mb: 1.5, textTransform: 'uppercase' }}>Status Timeline</Typography>
-                {['Submitted', 'Pending', 'Approved', 'Dispatched', 'Delivered'].map((step, idx) => {
-                  const stepIdx = ['Submitted', 'Pending', 'Approved', 'Dispatched', 'Delivered'].indexOf(selectedOrder.status);
+                {['Submitted', 'Pending', 'Approved', 'Dispatched from Lab', 'Dispatched from Company'].map((step, idx) => {
+                  const stepIdx = ['Submitted', 'Pending', 'Approved', 'Dispatched from Lab', 'Dispatched from Company'].indexOf(selectedOrder.status);
                   const isActive = idx <= stepIdx;
                   const isCurrent = idx === stepIdx;
+                  const isClickable = step === 'Dispatched from Lab' && selectedOrder.status === 'Dispatched from Lab';
                   return (
-                    <Box key={step} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: idx < 4 ? 1.5 : 0 }}>
+                    <Box
+                      key={step}
+                      onClick={isClickable ? () => setShowGroupsPopup(true) : undefined}
+                      sx={{
+                        display: 'flex', alignItems: 'center', gap: 1.5, mb: idx < 4 ? 1.5 : 0,
+                        ...(isClickable ? { cursor: 'pointer', borderRadius: 1.5, p: 0.5, '&:hover': { bgcolor: '#f0f6ff' } } : {})
+                      }}
+                    >
                       <Box sx={{
                         width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                         bgcolor: isActive ? '#16a34a' : '#e2e8f0', color: '#fff', fontSize: '0.65rem', fontWeight: 900,
@@ -388,8 +508,13 @@ const MyOrders = ({ mrCode }) => {
                       }}>
                         {isActive ? '\u2713' : idx + 1}
                       </Box>
-                      <Box sx={{ flex: 1 }}>
+                      <Box sx={{ flex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Typography sx={{ fontSize: '0.8rem', fontWeight: isCurrent ? 800 : 500, color: isActive ? '#1e293b' : '#94a3b8' }}>{step}</Typography>
+                        {isClickable && (
+                          <Typography sx={{ fontSize: '0.68rem', fontWeight: 800, color: '#0d47a1' }}>
+                            View Group Items ▸
+                          </Typography>
+                        )}
                       </Box>
                     </Box>
                   );
@@ -399,6 +524,43 @@ const MyOrders = ({ mrCode }) => {
           </Box>
         )}
       </Drawer>
+
+      <Dialog open={showGroupsPopup} onClose={() => setShowGroupsPopup(false)} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+        <DialogTitle sx={{ fontWeight: 900, fontSize: '1rem', color: '#1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
+          <span>Group Items — {selectedOrder ? getCleanOrderNo(selectedOrder.orderNo) : ''}</span>
+          <IconButton onClick={() => setShowGroupsPopup(false)} sx={{ color: '#94a3b8' }}>
+            <CloseIcon sx={{ fontSize: 20 }} />
+          </IconButton>
+        </DialogTitle>
+        <Divider />
+        <DialogContent sx={{ pt: 2 }}>
+          {selectedOrder && getGroupsList(selectedOrder).length > 0 ? (
+            <Box>
+              {getGroupsList(selectedOrder).map((group, idx) => (
+                <Box key={group.id || idx} sx={{ p: 1.5, bgcolor: idx % 2 === 0 ? '#f8fafc' : '#ffffff', borderRadius: 1.5, mb: 1, border: '1px solid #e2e8f0' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                    <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                    <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b' }}>{group.size || '--'}</Typography>
+                  </Box>
+                  <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                    <Typography sx={{ fontSize: '0.75rem', color: '#475569' }}>Qty: <b>{group.count ?? 0}</b></Typography>
+                    <Typography sx={{ fontSize: '0.75rem', color: '#475569' }}>Remarks: <b>{group.remarks || '--'}</b></Typography>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <Typography sx={{ fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
+              No group items found for this order.
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setShowGroupsPopup(false)} variant="contained" sx={{ bgcolor: '#0d47a1', '&:hover': { bgcolor: '#0a3577' }, fontWeight: 700, textTransform: 'none' }}>
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };

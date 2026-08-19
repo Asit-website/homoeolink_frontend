@@ -61,17 +61,37 @@ const EyeIcon = () => (
 );
 
 const normalizeArr = (val) => {
-  if (Array.isArray(val)) return val;
-  if (typeof val === 'string') {
+  let arr = [];
+  if (Array.isArray(val)) {
+    arr = val;
+  } else if (typeof val === 'string') {
     try {
       const p = JSON.parse(val);
-      return Array.isArray(p) ? p : (p ? [p] : []);
+      arr = Array.isArray(p) ? p : (p ? [p] : []);
     } catch {
-      return val ? [val] : [];
+      arr = val ? [val] : [];
     }
+  } else if (val && typeof val === 'object') {
+    arr = [val];
+  } else {
+    arr = [];
   }
-  if (val && typeof val === 'object') return [val];
-  return [];
+
+  const isItemList = arr.length > 0 && arr.some(x => x && (x.category !== undefined || x.item !== undefined || x.name !== undefined));
+  if (isItemList) {
+    const categoryOrder = { 'bio': 1, 'dilution': 2, 'mt': 3, 'mother tincture': 3, 'patent': 4 };
+    return [...arr].sort((a, b) => {
+      const catA = (a.category || '').toLowerCase().trim();
+      const catB = (b.category || '').toLowerCase().trim();
+      const orderA = categoryOrder[catA] || 99;
+      const orderB = categoryOrder[catB] || 99;
+      if (orderA !== orderB) return orderA - orderB;
+      const nameA = (a.item || a.name || a.itemName || '').toLowerCase();
+      const nameB = (b.item || b.name || b.itemName || '').toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
+  }
+  return arr;
 };
 
 const formatOrderNoForDisplay = (order) => {
@@ -162,8 +182,8 @@ const DispatchReport = () => {
 
       if (orderRes.ok) {
         const data = await orderRes.json();
-        // Filter only dispatched orders
-        const dispatched = data.filter(o => String(o.status || '').toLowerCase() === 'dispatched');
+        // Filter only dispatched from lab orders
+        const dispatched = data.filter(o => String(o.status || '').toLowerCase() === 'dispatched' || String(o.status || '').toLowerCase() === 'dispatched from lab');
         setOrders(dispatched);
       }
       if (partyRes.ok) {
@@ -314,7 +334,7 @@ const DispatchReport = () => {
         <tr style="height: 28px;">
           <td colspan="2" style="background-color: #e2e8f0; font-weight: bold; border: 1px solid #cbd5e1; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">ORDER NO: ${formatOrderNoForDisplay(o)}</td>
           <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Date: ${o.date} ${o.time || ''}</td>
-          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Status: Dispatched</td>
+          <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Status: Dispatched from Lab</td>
           <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Party Name: ${o.partyName}</td>
           <td colspan="2" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif; padding: 6px;">Sales Rep: ${o.mrName || '--'}</td>
         </tr>
@@ -352,8 +372,7 @@ const DispatchReport = () => {
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Item Name</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Packing Size</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Remarks</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
         </tr>
       `;
 
@@ -366,8 +385,7 @@ const DispatchReport = () => {
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0f172a; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.item || item.name || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif;">${item.packingSize || item.packing || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${item.qty || item.quantity || 0}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">${item.unit || ""}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.remarks || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${item.remarks || "--"}</td>
           </tr>
         `;
       });
@@ -380,8 +398,7 @@ const DispatchReport = () => {
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Group Name</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Packing Size</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">Remarks</th>
           </tr>
         `;
 
@@ -393,8 +410,7 @@ const DispatchReport = () => {
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 700; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${gName}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${grp.size || "--"}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${grp.count || 0}</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">--</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${grp.remarks || "--"}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">${grp.remarks || "--"}</td>
             </tr>
           `;
         });
@@ -415,8 +431,8 @@ const DispatchReport = () => {
     const grandTotalsHtml = `
       <tr style="height: 28px; background-color: #ecfdf5; font-weight: bold;">
         <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">GRAND TOTALS:</td>
-        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Total Dispatched Orders: ${filteredOrders.length}</td>
-        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Total Items Dispatched: ${totalAllItems}</td>
+        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Total Dispatched from Lab Orders: ${filteredOrders.length}</td>
+        <td style="border: 2px solid #10b981; padding: 6px; color: #065f46; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Total Items Dispatched from Lab: ${totalAllItems}</td>
         <td style="border: 2px solid #10b981; padding: 6px; text-align: center; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Grand Total Quantity: ${totalAllQty}</td>
       </tr>
     `;
@@ -430,7 +446,7 @@ const DispatchReport = () => {
           <x:ExcelWorkbook>
             <x:ExcelWorksheets>
               <x:ExcelWorksheet>
-                <x:Name>Dispatch Report</x:Name>
+                <x:Name>Dispatched from Lab Report</x:Name>
                 <x:WorksheetOptions>
                   <x:DisplayGridlines/>
                 </x:WorksheetOptions>
@@ -471,10 +487,201 @@ const DispatchReport = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `Dispatched_Orders_Report_${new Date().toISOString().split('T')[0]}.xls`);
+    link.setAttribute("download", `Dispatched_from_Lab_Orders_Report_${new Date().toISOString().split('T')[0]}.xls`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleDownloadPDF = () => {
+    if (filteredOrders.length === 0) {
+      showNotification('Export Failed', 'There is no data available to export with the current filters.', 'info');
+      return;
+    }
+
+    let rowsHtml = '';
+    let totalAllQty = 0;
+    let totalAllItems = 0;
+
+    filteredOrders.forEach((o, idx) => {
+      const itemsList = normalizeArr(o.items);
+      const totalOrderItems = itemsList.length;
+      const totalOrderQty = getOrderQty(o);
+      
+      totalAllItems += totalOrderItems;
+      totalAllQty += totalOrderQty;
+
+      rowsHtml += `
+        <tbody style="page-break-inside: avoid;">
+          <!-- Order Header / Meta Block -->
+          <tr style="background-color: #f8fafc;">
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 8.5pt;">
+              <div style="display: flex; flex-wrap: wrap; gap: 15px; font-weight: 600;">
+                <div><strong>ORDER NO:</strong> <span style="color: #0d47a1;">${formatOrderNoForDisplay(o)}</span></div>
+                <div><strong>DATE:</strong> ${o.date} ${o.time || ''}</div>
+                <div><strong>PARTY NAME:</strong> ${o.partyName}</div>
+                <div><strong>REPRESENTATIVE:</strong> ${o.mrName || '--'}</div>
+              </div>
+            </td>
+          </tr>
+      `;
+
+      if (itemsList.length > 0) {
+        rowsHtml += `
+          <tr>
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px 4px 10px;">
+              <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Items List:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f1f5f9;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Category</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Item Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${itemsList.map((item, iIdx) => `
+                    <tr>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${iIdx + 1}</td>
+                      <td style="padding: 4px 6px; font-weight: 600; color: #475569; border: 1px solid #e2e8f0;">${item.category || '--'}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; color: #0d47a1; border: 1px solid #e2e8f0;">${item.item || item.name || '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || item.packing || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || item.quantity || 0}</td>
+                      <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${item.remarks || '--'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        `;
+      }
+
+      const groupsList = normalizeArr(o.groups);
+      if (groupsList.length > 0) {
+        rowsHtml += `
+          <tr>
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px 4px 10px;">
+              <div style="font-size: 8pt; font-weight: 800; color: #15803d; text-transform: uppercase; margin-bottom: 4px;">Group Packaging:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f0fdf4;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1; color: #15803d;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1; color: #15803d;">Group Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1; color: #15803d;">Packing Size</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1; color: #15803d;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1; color: #15803d;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${groupsList.map((grp, gIdx) => {
+                    const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : grp.name;
+                    return `
+                      <tr>
+                        <td style="padding: 4px 6px; border: 1px solid #e2e8f0; color: #15803d;">${gIdx + 1}</td>
+                        <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0; color: #15803d;">${gName}</td>
+                        <td style="padding: 4px 6px; border: 1px solid #e2e8f0; color: #0d47a1; font-weight: 700;">${grp.size || '--'}</td>
+                        <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0; color: #d32f2f;">${grp.count || 0}</td>
+                        <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${grp.remarks || '--'}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        `;
+      }
+
+      rowsHtml += `
+          <!-- Summary Row for this Order -->
+          <tr style="background-color: #fafafa;">
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 8.5pt; font-weight: 700; text-align: right;">
+              Total Unique Items: <span style="color: #0d47a1;">${totalOrderItems}</span> | 
+              Total Order Quantity: <span style="color: #0d47a1;">${totalOrderQty}</span>
+            </td>
+          </tr>
+          <tr style="height: 12px;"><td colspan="10" style="border: none;"></td></tr>
+        </tbody>
+      `;
+    });
+
+    const reportTitle = 'Dispatched from Lab Orders Report';
+    const filename = `Dispatched_Orders_Report_${new Date().toISOString().split('T')[0]}.pdf`;
+
+    const element = document.createElement('div');
+    element.innerHTML = `
+      <div style="width: 720px; font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: #1e293b; padding: 10px; box-sizing: border-box;">
+        <!-- Company Header -->
+        <div style="display: flex; align-items: flex-start; gap: 15px; margin-bottom: 20px;">
+          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="Logo" style="height: 48px; width: auto;" />
+          <div>
+            <div style="font-size: 13.5px; font-weight: bold; color: #000000; margin: 0;">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+            <div style="font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.4;">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+          </div>
+        </div>
+
+        <div style="font-size: 13pt; font-weight: 800; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px;">${reportTitle}</div>
+
+        <!-- Meta Table -->
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 22%;">Generated On</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${new Date().toLocaleString('en-GB')}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 22%;">Total Orders</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${filteredOrders.length}</td>
+          </tr>
+        </table>
+
+        <!-- Main Body -->
+        <div style="font-size: 10pt; font-weight: 800; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px;">Detailed Orders Log</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          ${rowsHtml}
+        </table>
+
+        <!-- Grand Total Banner -->
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+          <tr style="background-color: #f8fafc; font-weight: bold;">
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt;">Total Orders: ${filteredOrders.length}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt;">Total Unique Items: ${totalAllItems}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt; text-align: right;">Total Quantity: ${totalAllQty}</td>
+          </tr>
+        </table>
+
+        <table style="width: 100%; margin-top: 60px; border: none;">
+          <tr>
+            <td style="text-align: right; padding-right: 40px; font-size: 9.5pt; font-weight: bold; color: #475569;">
+              <div style="width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 0 8px auto;"></div>
+              Signature &amp; Stamp
+            </td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    const runPdfExport = () => {
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+      window.html2pdf().set(opt).from(element).save();
+    };
+
+    if (window.html2pdf) {
+      runPdfExport();
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = runPdfExport;
+      document.body.appendChild(script);
+    }
   };
 
   // Print Order Function (A4 size fitted layout)
@@ -539,7 +746,7 @@ const DispatchReport = () => {
           </div>
         </div>
         
-        <div class="doc-title">Dispatched Order Invoice Summary</div>
+        <div class="doc-title">Dispatched from Lab Order Invoice Summary</div>
         
         <table class="meta-table">
           <tr>
@@ -573,7 +780,7 @@ const DispatchReport = () => {
         </table>
 
         <!-- Order Items Table -->
-        <div class="section-title">Dispatched Order Items</div>
+        <div class="section-title">Dispatched from Lab Order Items</div>
         <table class="data-table">
           <thead>
             <tr>
@@ -582,7 +789,6 @@ const DispatchReport = () => {
               <th>Item Name</th>
               <th>Packing Size</th>
               <th style="width: 70px; text-align: center;">Qty</th>
-              <th>Unit</th>
               <th>Remarks</th>
             </tr>
           </thead>
@@ -594,7 +800,6 @@ const DispatchReport = () => {
                 <td style="font-weight: bold; color: #0d47a1;">${item.item || item.name}</td>
                 <td>${item.packingSize || item.packing || '--'}</td>
                 <td style="text-align: center; font-weight: bold; color: #d32f2f;">${item.qty || item.quantity || 0}</td>
-                <td>${item.unit || ''}</td>
                 <td>${item.remarks || '--'}</td>
               </tr>
             `).join('')}
@@ -602,7 +807,7 @@ const DispatchReport = () => {
         </table>
         <!-- Group Packaging Size Entries -->
         ${normalizeArr(order.groups).length > 0 ? `
-          <div class="section-title">Dispatched Packing Groups</div>
+          <div class="section-title">Dispatched from Lab Packing Groups</div>
           <table class="data-table">
             <thead>
               <tr>
@@ -630,7 +835,7 @@ const DispatchReport = () => {
         <table class="summary-table">
           <tr>
             <td>Total Items: <span style="color: #0d47a1;">${totalItems}</span></td>
-            <td style="text-align: right;">Total Quantity Dispatched: <span style="color: #d32f2f;">${totalQty}</span></td>
+            <td style="text-align: right;">Total Quantity Dispatched from Lab: <span style="color: #d32f2f;">${totalQty}</span></td>
           </tr>
         </table>
 
@@ -664,13 +869,9 @@ const DispatchReport = () => {
 
         <table class="footer-signs">
           <tr>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Receiver's Signature
-            </td>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Authorized Signatory
+            <td class="sign-cell" style="text-align: right; padding-right: 40px;">
+              <div class="sign-line" style="margin-left: auto; margin-right: 0;"></div>
+              Signature & Stamp
             </td>
           </tr>
         </table>
@@ -690,7 +891,7 @@ const DispatchReport = () => {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '400px', flexDirection: 'column', gap: '16px' }}>
         <div style={{ width: '40px', height: '40px', border: '4px solid #cbd5e1', borderTopColor: '#0d47a1', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-        <div style={{ fontSize: '0.88rem', color: '#64748b', fontWeight: 700 }}>Loading dispatched orders report...</div>
+        <div style={{ fontSize: '0.88rem', color: '#64748b', fontWeight: 700 }}>Loading dispatched from lab orders report...</div>
         <style>{`
           @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         `}</style>
@@ -993,12 +1194,15 @@ const DispatchReport = () => {
       {/* Header */}
       <div className="report-header-row">
         <div className="report-title-block">
-          <h2>Dispatched Orders Report</h2>
-          <p>Analyze and manage dispatched sales orders, view products, and download formatted sheets.</p>
+          <h2>Dispatched from Lab Orders Report</h2>
+          <p>Analyze and manage dispatched from lab sales orders, view products, and download formatted sheets.</p>
         </div>
         <div className="report-actions">
           <button className="btn-outline-action" onClick={fetchData}>
             <RefreshIcon /> Refresh
+          </button>
+          <button className="btn-outline-action" onClick={handleDownloadPDF}>
+            <ExportIcon /> Export PDF
           </button>
           <button className="btn-solid-action" onClick={handleExportExcel}>
             <ExportIcon /> Export Excel
@@ -1009,7 +1213,7 @@ const DispatchReport = () => {
       {/* KPI Stats */}
       <div className="kpi-cards-grid">
         <div className="kpi-card" style={{ borderLeft: '4px solid #2563eb' }}>
-          <span className="kpi-label">Dispatched Orders</span>
+          <span className="kpi-label">Dispatched from Lab Orders</span>
           <span className="kpi-value" style={{ color: '#2563eb' }}>{totalOrdersCount}</span>
         </div>
         <div className="kpi-card" style={{ borderLeft: '4px solid #0d47a1' }}>
@@ -1017,7 +1221,7 @@ const DispatchReport = () => {
           <span className="kpi-value" style={{ color: '#0d47a1' }}>{totalItemsCount}</span>
         </div>
         <div className="kpi-card" style={{ borderLeft: '4px solid #d32f2f' }}>
-          <span className="kpi-label">Total Dispatched Quantity</span>
+          <span className="kpi-label">Total Dispatched from Lab Quantity</span>
           <span className="kpi-value" style={{ color: '#d32f2f' }}>{totalQtyCount}</span>
         </div>
       </div>
@@ -1028,7 +1232,7 @@ const DispatchReport = () => {
         {/* Trend Analysis Card */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', display: 'flex', flexDirection: 'column', minHeight: '280px' }}>
           <h4 style={{ margin: '0 0 16px 0', fontSize: '0.8rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            Dispatched Qty Trend (Last 7 Days)
+            Dispatched from Lab Qty Trend (Last 7 Days)
           </h4>
           <div style={{ height: '220px', width: '100%', flexGrow: 1 }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -1046,7 +1250,7 @@ const DispatchReport = () => {
         {/* Status Distribution Donut Card */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', display: 'flex', flexDirection: 'column', minHeight: '280px' }}>
           <h4 style={{ margin: '0 0 16px 0', fontSize: '0.8rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            MR-Wise Dispatch Distribution
+            MR-Wise Dispatched from Lab Distribution
           </h4>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexGrow: 1, gap: '20px', flexWrap: 'wrap' }}>
             <div style={{ height: '150px', width: '150px' }}>
@@ -1172,7 +1376,7 @@ const DispatchReport = () => {
               })()}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {[{ label: 'Dispatched', color: '#d32f2f' }, { label: 'No Activity', color: '#e2e8f0' }].map(leg => (
+              {[{ label: 'Dispatched from Lab', color: '#d32f2f' }, { label: 'No Activity', color: '#e2e8f0' }].map(leg => (
                 <div key={leg.label} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.68rem', fontWeight: 700, color: '#64748b' }}>
                   <div style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: leg.color }} />
                   <span>{leg.label}</span>
@@ -1374,7 +1578,7 @@ const DispatchReport = () => {
             {filteredOrders.length === 0 && (
               <tr>
                 <td colSpan="10" style={{ textAlign: 'center', padding: '36px', color: '#64748b', fontWeight: 600 }}>
-                  {loading ? 'Fetching dispatched orders from database...' : 'No dispatched orders match the specified filter conditions.'}
+                  {loading ? 'Fetching dispatched from lab orders from database...' : 'No dispatched from lab orders match the specified filter conditions.'}
                 </td>
               </tr>
             )}
@@ -1643,12 +1847,12 @@ const DispatchReport = () => {
             <div className="modal-footer">
               <div className="modal-summary-text">
                 Total Unique Items: <b>{viewOrder.items.length}</b> | 
-                Total Dispatched Quantity: <b>{orderQty}</b>
+                Total Dispatched from Lab Quantity: <b>{orderQty}</b>
               </div>
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button className="btn-solid-action" onClick={() => handlePrintOrder(viewOrder)} style={{ background: '#0d47a1' }}>
+                {/* <button className="btn-solid-action" onClick={() => handlePrintOrder(viewOrder)} style={{ background: '#0d47a1' }}>
                   Print Order
-                </button>
+                </button> */}
                 <button className="btn-solid-action" onClick={() => setSelectedViewOrder(null)} style={{ background: '#64748b' }}>
                   Close
                 </button>
@@ -1689,9 +1893,9 @@ const DispatchReport = () => {
           <div style={{ color: '#38bdf8', fontSize: '0.8rem', fontWeight: 800 }}>{hoveredGeo.name}</div>
           <div style={{ marginTop: '4px', borderTop: '1px solid #334155', paddingTop: '4px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
             {hoveredGeo.count > 0 ? (
-              <div style={{ fontSize: '0.7rem' }}>Dispatched: <span style={{ color: '#10b981' }}>{hoveredGeo.count}</span></div>
+              <div style={{ fontSize: '0.7rem' }}>Dispatched from Lab: <span style={{ color: '#10b981' }}>{hoveredGeo.count}</span></div>
             ) : (
-              <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No Dispatches</div>
+              <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No Dispatches from Lab</div>
             )}
           </div>
         </div>

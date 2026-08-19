@@ -208,9 +208,9 @@ function Home({ onLoginSuccess }) {
   // Configurations for login modals
   const portalConfigs = {
     mr: {
-      title: 'Medical Representative Login',
+      title: 'ASM & General Party Log in',
       color: '#d32f2f',
-      placeholder: 'MR ID'
+      placeholder: 'USER NAME'
     },
     order: {
       title: 'Order Management Login',
@@ -228,7 +228,7 @@ function Home({ onLoginSuccess }) {
       placeholder: 'Admin ID'
     },
     digital: {
-      title: 'Digital User Login',
+      title: 'Dispatch Section Login',
       color: '#e65100',
       placeholder: 'User ID'
     }
@@ -483,10 +483,10 @@ function Home({ onLoginSuccess }) {
                     <MRLoginIcon />
                   </Box>
                   <Typography gutterBottom variant="h6" component="h3" sx={{ fontWeight: 800, color: '#d32f2f', fontSize: '1.1rem', letterSpacing: 0.3 }}>
-                    MR LOGIN
+                     SALES DASHBOARD
                   </Typography>
                   <Typography variant="body2" sx={{ color: '#718096', mt: 1, minHeight: '40px', fontWeight: 500 }}>
-                    Login for Medical Representatives
+                    Login for ASM and General Party
                   </Typography>
                   <Button 
                     variant="contained" 
@@ -690,10 +690,10 @@ function Home({ onLoginSuccess }) {
                     <DigitalUserIcon />
                   </Box>
                   <Typography gutterBottom variant="h6" component="h3" sx={{ fontWeight: 800, color: '#e65100', fontSize: '1.1rem', letterSpacing: 0.3 }}>
-                    DIGITAL USER
+                    DISPATCH SECTION
                   </Typography>
                   <Typography variant="body2" sx={{ color: '#718096', mt: 1, minHeight: '40px', fontWeight: 500 }}>
-                    Digital Platform Access & Management System
+                     Login for Dispatch Section
                   </Typography>
                   <Button 
                     variant="contained" 
@@ -751,10 +751,10 @@ function Home({ onLoginSuccess }) {
             </Box>
             <Box sx={{ flexGrow: 1, textAlign: 'left' }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#d32f2f', fontSize: '0.92rem', lineHeight: 1.2 }}>
-                MR LOGIN
+                SALES DASHBOARD
               </Typography>
               <Typography variant="caption" sx={{ color: '#718096', fontWeight: 600 }}>
-                Login for Medical Representatives
+                Login for ASM and General Party
               </Typography>
             </Box>
             <ChevronRightIcon sx={{ color: '#d32f2f' }} />

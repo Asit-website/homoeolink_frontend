@@ -88,7 +88,7 @@ function App() {
           path="/mr/*"
           element={
             user?.role === 'mr'
-              ? <MrDashboard userId={user.id} userName={user.name} onLogout={handleLogout} />
+              ? <MrDashboard userId={user.id} userName={user.name} userPhotoUrl={user.photoUrl} dbId={user.dbId} onLogout={handleLogout} />
               : <Navigate to="/" replace />
           }
         />

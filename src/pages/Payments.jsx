@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
 import {
   Box,
@@ -26,6 +26,8 @@ import CustomNotification from '../components/CustomNotification';
 const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) => {
   const [attachedFile, setAttachedFile] = useState(null);
   const [docType, setDocType] = useState('Payment Receipt');
+  const [bankName, setBankName] = useState('');
+  const [bankList, setBankList] = useState([]);
   const [amount, setAmount] = useState('');
   const [refNo, setRefNo] = useState('');
   const [notes, setNotes] = useState('');
@@ -34,6 +36,21 @@ const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) =
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+
+  useEffect(() => {
+    const fetchBanks = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/banks`);
+        if (response.ok) {
+          const data = await response.json();
+          setBankList(data.filter(b => b.status === 'Active'));
+        }
+      } catch (error) {
+        console.error('Error fetching Banks:', error);
+      }
+    };
+    fetchBanks();
+  }, []);
 
   const handleCloseNotification = () => {
     setNotification(prev => ({ ...prev, open: false }));
@@ -118,6 +135,17 @@ const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) =
       return;
     }
 
+    if (docType !== 'Cash' && !bankName) {
+      setNotification({
+        open: true,
+        title: 'Bank Required',
+        message: 'Please select a bank name to proceed.',
+        type: 'warning',
+        onClose: null
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const payload = {
@@ -127,6 +155,7 @@ const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) =
         mrName: mrName || 'RAHUL',
         mrCode: mrCode || 'rahuldasss',
         docType,
+        bankName: docType === 'Cash' ? '' : bankName,
         amount: amount || null,
         refNo: refNo || '',
         notes: notes || '',
@@ -308,6 +337,7 @@ const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) =
                   <Box 
                     onClick={() => cameraInputRef.current?.click()}
                     sx={{
+                      display: { xs: 'block', md: 'none' },
                       flex: 1,
                       width: '100%',
                       border: '2px dashed #fca5a5',
@@ -449,6 +479,35 @@ const Payments = ({ partyDetails, setActiveTab, mrName, mrCode, redirectTab }) =
                 <MenuItem value="Cash">Cash</MenuItem>
               </Select>
             </Box>
+
+            {/* SECTION B2: Bank Name Selection */}
+            {docType !== 'Cash' && (
+              <Box sx={{ mb: 3.5 }}>
+                <Typography variant="caption" sx={{ fontWeight: 800, color: '#475569', mb: 1, display: 'block', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Bank Name <span style={{ color: '#ef4444' }}>*</span>
+                </Typography>
+                <Select
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  displayEmpty
+                  fullWidth
+                  size="medium"
+                  sx={{ 
+                    borderRadius: 3, 
+                    fontSize: '0.9rem',
+                    bgcolor: '#f8fafc',
+                    '& .MuiOutlinedInput-notchedOutline': { borderColor: '#cbd5e1' }
+                  }}
+                >
+                  <MenuItem value="" disabled>
+                    {bankList.length === 0 ? 'No banks available' : 'Select Bank'}
+                  </MenuItem>
+                  {bankList.map(bank => (
+                    <MenuItem key={bank.id} value={bank.name}>{bank.name}</MenuItem>
+                  ))}
+                </Select>
+              </Box>
+            )}
 
             {/* SECTION C: Amount & Ref No (Side by side on desktop, stacked on mobile) */}
             <Grid container spacing={3.5} sx={{ mb: 3.5 }}>

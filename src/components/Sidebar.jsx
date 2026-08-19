@@ -42,6 +42,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
   const [mrMenuOpen, setMrMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pmMenuOpen, setPmMenuOpen] = useState(false);
+  const [challanMenuOpen, setChallanMenuOpen] = useState(false);
 
   const handleDropdownClick = (menuOpenSetter, menuOpenState) => {
     if (collapsed && onExpand) {
@@ -72,6 +73,9 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
       }
       if (['payment_management', 'create_payment', 'select_mr_for_payment', 'select_party_for_payment'].includes(activeTab)) {
         setPmMenuOpen(true);
+      }
+      if (['challan_list', 'challan_entry'].includes(activeTab)) {
+        setChallanMenuOpen(true);
       }
     }
   }, [activeTab]);
@@ -122,7 +126,8 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
       'select_party_for_order',
       'select_mr_for_payment',
       'select_party_for_payment',
-      'territory_wise_report'
+      'territory_wise_report',
+      'reports_payment'
     ];
 
     const isPartyAdmin = role === 'master_admin' || role === 'admin';
@@ -131,6 +136,35 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
         open: true,
         title: 'Access Denied',
         message: 'Only Master Admin and Admin are authorized to add or edit parties.',
+        type: 'error'
+      });
+      return;
+    }
+
+    if (tabId === 'reports_payment') {
+      if (role !== 'master_admin' && !(role === 'admin' && paymentManagementAccess)) {
+        setNotification({
+          open: true,
+          title: 'Access Denied',
+          message: 'Only Master Admin and authorized Admins can access the Payment Report.',
+          type: 'error'
+        });
+        return;
+      }
+    }
+
+    const isChallanOrReportTab = [
+      'challan_list', 'challan_entry', 'challan_report', 'dispatch_report',
+      'reports', 'reports_mr_submitted', 'reports_mr_approved', 'reports_mr_pending',
+      'reports_mr_dispatched', 'reports_mr_delivery', 'reports_mr_cancelled',
+      'reports_mgmt_overview', 'reports_mgmt_territory', 'reports_mgmt_mr_wise', 'reports_mgmt_day_wise'
+    ].includes(tabId);
+
+    if (isChallanOrReportTab && role === 'admin' && paymentManagementAccess && !orderManagementAccess) {
+      setNotification({
+        open: true,
+        title: 'Access Denied',
+        message: 'Admins with Payment Management Access are not permitted to access Challan & Delivery or Reports.',
         type: 'error'
       });
       return;
@@ -534,6 +568,46 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
             </ListItem>
           )}
 
+          {!(role === 'admin' && paymentManagementAccess && !orderManagementAccess) && (
+            <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
+              <ListItemButton
+                onClick={() => handleDropdownClick(setChallanMenuOpen, challanMenuOpen)}
+                title={collapsed ? "Challan & Delivery" : ""}
+                sx={{
+                  ...((activeTab === 'challan_list' || activeTab === 'challan_entry') ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: (activeTab === 'challan_list' || activeTab === 'challan_entry') ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <LocalShippingIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="Challan & Delivery" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
+                {!collapsed && (challanMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
+              </ListItemButton>
+
+              {!collapsed && (
+                <Collapse in={challanMenuOpen} timeout="auto" unmountOnExit>
+                  <List disablePadding sx={{ pl: 2, mt: 0.5 }}>
+                    {[
+                      { name: 'Challan List', id: 'challan_list' },
+                      { name: 'Order Entry in Challan', id: 'challan_entry' },
+                    ].map((sub) => (
+                      <ListItemButton
+                        key={sub.name}
+                        onClick={() => handleItemClick(sub.id)}
+                        sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
+                      >
+                        <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
+                        <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
+                      </ListItemButton>
+                    ))}
+                  </List>
+                </Collapse>
+              )}
+            </ListItem>
+          )}
+
           {/* Payment Management Dropdown */}
           {role !== 'order_processing' && (role !== 'admin' || paymentManagementAccess) && (
             <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
@@ -578,146 +652,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
             </ListItem>
           )}
 
-          <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
-            <ListItemButton
-              onClick={() => handleDropdownClick(setPartyMenuOpen, partyMenuOpen)}
-              title={collapsed ? "Party / Customer" : ""}
-              sx={{
-                ...((activeTab === 'party_customer' || activeTab === 'add_party') ? activeItemSx : inactiveItemSx),
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                px: collapsed ? 1.5 : 2
-              }}
-            >
-              <ListItemIcon sx={{ color: (activeTab === 'party_customer' || activeTab === 'add_party') ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
-                <PeopleIcon sx={{ fontSize: 18 }} />
-              </ListItemIcon>
-              {!collapsed && <ListItemText primary="Party / Customer" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
-              {!collapsed && (partyMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
-            </ListItemButton>
-
-            {!collapsed && (
-              <Collapse in={partyMenuOpen} timeout="auto" unmountOnExit>
-                <List disablePadding sx={{ pl: 2, mt: 0.5 }}>
-                  {[
-                    { name: 'Party List', id: 'party_customer' },
-                    (role === 'master_admin' || role === 'admin') && { name: 'Add New Party', id: 'add_party' }
-                  ].filter(Boolean).map((sub) => (
-                    <ListItemButton
-                      key={sub.name}
-                      onClick={() => handleItemClick(sub.id)}
-                      sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
-                    >
-                      <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
-                      <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
-                    </ListItemButton>
-                  ))}
-                </List>
-              </Collapse>
-            )}
-          </ListItem>
-
-          {(role === 'master_admin' || role === 'admin') && (
-            <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
-              <ListItemButton
-                onClick={() => handleDropdownClick(setMrMenuOpen, mrMenuOpen)}
-                title={collapsed ? "MR Management" : ""}
-                sx={{
-                  ...((activeTab === 'mr_list' || activeTab === 'add_mr') ? activeItemSx : inactiveItemSx),
-                  justifyContent: collapsed ? 'center' : 'flex-start',
-                  px: collapsed ? 1.5 : 2
-                }}
-              >
-                <ListItemIcon sx={{ color: (activeTab === 'mr_list' || activeTab === 'add_mr') ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
-                  <AssignmentIndIcon sx={{ fontSize: 18 }} />
-                </ListItemIcon>
-                {!collapsed && <ListItemText primary="MR Management" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
-                {!collapsed && (mrMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
-              </ListItemButton>
-
-              {!collapsed && (
-                <Collapse in={mrMenuOpen} timeout="auto" unmountOnExit>
-                  <List disablePadding sx={{ pl: 2, mt: 0.5 }}>
-                    {[
-                      { name: 'MR List', id: 'mr_list' },
-                      { name: 'Add New MR', id: 'add_mr' }
-                    ].map((sub) => (
-                      <ListItemButton
-                        key={sub.name}
-                        onClick={() => handleItemClick(sub.id)}
-                        sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
-                      >
-                        <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
-                        <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
-                      </ListItemButton>
-                    ))}
-                  </List>
-                </Collapse>
-              )}
-            </ListItem>
-          )}
-
-          <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
-            <ListItemButton
-              onClick={() => handleDropdownClick(setReportsMenuOpen, reportsMenuOpen)}
-              title={collapsed ? "Reports" : ""}
-              sx={{
-                ...((activeTab === 'reports' || activeTab.startsWith('reports_')) ? activeItemSx : inactiveItemSx),
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                px: collapsed ? 1.5 : 2
-              }}
-            >
-              <ListItemIcon sx={{ color: (activeTab === 'reports' || activeTab.startsWith('reports_')) ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
-                <AssessmentIcon sx={{ fontSize: 18 }} />
-              </ListItemIcon>
-              {!collapsed && <ListItemText primary="Reports" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
-              {!collapsed && (reportsMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
-            </ListItemButton>
-
-            {!collapsed && (
-              <Collapse in={reportsMenuOpen} timeout="auto" unmountOnExit>
-                <List disablePadding sx={{ pl: 2.5, mt: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-                  <Typography sx={{ color: '#475569', fontWeight: 800, fontSize: '0.68rem', mt: 1, mb: 0.5, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: '#ef4444' }}></span> MR Performance
-                  </Typography>
-                  {[
-                    { name: 'Orders Submitted', id: 'reports_mr_submitted' },
-                    { name: 'Pending Orders', id: 'reports_mr_pending' },
-                    { name: 'Orders Approved', id: 'reports_mr_approved' },
-                    { name: 'Dispatched Orders', id: 'reports_mr_dispatched' },
-                    { name: 'Delivery Report', id: 'reports_mr_delivery' },
-                    { name: 'Cancelled Orders', id: 'reports_mr_cancelled' }
-                  ].map((sub) => (
-                    <ListItemButton
-                      key={sub.id}
-                      onClick={() => handleItemClick(sub.id)}
-                      sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
-                    >
-                      <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
-                    </ListItemButton>
-                  ))}
-
-                  <Typography sx={{ color: '#475569', fontWeight: 800, fontSize: '0.68rem', mt: 1.5, mb: 0.5, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: '#ef4444' }}></span> Management Dashboard
-                  </Typography>
-                  {[
-                    { name: 'Overview Dashboard', id: 'reports_mgmt_overview' },
-                    { name: 'Territory-wise Analysis', id: 'reports_mgmt_territory' },
-                    { name: 'MR-wise Analysis', id: 'reports_mgmt_mr_wise' },
-                    { name: 'Day Wise Order Report', id: 'reports_mgmt_day_wise' }
-                  ].map((sub) => (
-                    <ListItemButton
-                      key={sub.id}
-                      onClick={() => handleItemClick(sub.id)}
-                      sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
-                    >
-                      <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
-                    </ListItemButton>
-                  ))}
-                </List>
-              </Collapse>
-            )}
-          </ListItem>
-
+          {/* User Management Dropdown */}
           {(role === 'master_admin' || role === 'admin') && (
             <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
               <ListItemButton
@@ -758,6 +693,185 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
             </ListItem>
           )}
 
+          {/* ASM and General Party Management Dropdown */}
+          {(role === 'master_admin' || role === 'admin') && (
+            <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
+              <ListItemButton
+                onClick={() => handleDropdownClick(setMrMenuOpen, mrMenuOpen)}
+                title={collapsed ? "ASM and General Party Management" : ""}
+                sx={{
+                  ...((activeTab === 'mr_list' || activeTab === 'add_mr') ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: (activeTab === 'mr_list' || activeTab === 'add_mr') ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <AssignmentIndIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="ASM and General Party Management" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
+                {!collapsed && (mrMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
+              </ListItemButton>
+
+              {!collapsed && (
+                <Collapse in={mrMenuOpen} timeout="auto" unmountOnExit>
+                  <List disablePadding sx={{ pl: 2, mt: 0.5 }}>
+                    {[
+                      { name: 'MR List', id: 'mr_list' },
+                      { name: 'Add New MR', id: 'add_mr' }
+                    ].map((sub) => (
+                      <ListItemButton
+                        key={sub.name}
+                        onClick={() => handleItemClick(sub.id)}
+                        sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
+                      >
+                        <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
+                        <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
+                      </ListItemButton>
+                    ))}
+                  </List>
+                </Collapse>
+              )}
+            </ListItem>
+          )}
+
+          <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
+            <ListItemButton
+              onClick={() => handleDropdownClick(setPartyMenuOpen, partyMenuOpen)}
+              title={collapsed ? "Party / Customer" : ""}
+              sx={{
+                ...((activeTab === 'party_customer' || activeTab === 'add_party') ? activeItemSx : inactiveItemSx),
+                justifyContent: collapsed ? 'center' : 'flex-start',
+                px: collapsed ? 1.5 : 2
+              }}
+            >
+              <ListItemIcon sx={{ color: (activeTab === 'party_customer' || activeTab === 'add_party') ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                <PeopleIcon sx={{ fontSize: 18 }} />
+              </ListItemIcon>
+              {!collapsed && <ListItemText primary="Party / Customer" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
+              {!collapsed && (partyMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
+            </ListItemButton>
+
+            {!collapsed && (
+              <Collapse in={partyMenuOpen} timeout="auto" unmountOnExit>
+                <List disablePadding sx={{ pl: 2, mt: 0.5 }}>
+                  {[
+                    { name: 'Party List', id: 'party_customer' },
+                    (role === 'master_admin' || role === 'admin') && { name: 'Add New Party', id: 'add_party' }
+                  ].filter(Boolean).map((sub) => (
+                    <ListItemButton
+                      key={sub.name}
+                      onClick={() => handleItemClick(sub.id)}
+                      sx={activeTab === sub.id ? activeSubItemSx : inactiveSubItemSx}
+                    >
+                      <Box sx={{ width: 4, height: 4, borderRadius: '50%', bgcolor: activeTab === sub.id ? '#ef4444' : '#64748b', mr: 1, flexShrink: 0 }} />
+                      <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: activeTab === sub.id ? '700 !important' : '500 !important' } }} />
+                    </ListItemButton>
+                  ))}
+                </List>
+              </Collapse>
+            )}
+          </ListItem>
+
+          {!(role === 'admin' && paymentManagementAccess && !orderManagementAccess) && (
+            <ListItem disablePadding sx={{ mb: 0.5, display: 'block' }}>
+              <ListItemButton
+                onClick={() => handleDropdownClick(setReportsMenuOpen, reportsMenuOpen)}
+                title={collapsed ? "Order and Challan Report" : ""}
+                sx={{
+                  ...((activeTab === 'reports' || activeTab.startsWith('reports_')) ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: (activeTab === 'reports' || activeTab.startsWith('reports_')) ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <AssessmentIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="Order and Challan Report" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
+                {!collapsed && (reportsMenuOpen ? <KeyboardArrowUpIcon sx={{ fontSize: 16 }} /> : <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />)}
+              </ListItemButton>
+
+              {!collapsed && (
+                <Collapse in={reportsMenuOpen} timeout="auto" unmountOnExit>
+                  <List disablePadding sx={{ pl: 2.5, mt: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                    <Typography sx={{ color: '#475569', fontWeight: 800, fontSize: '0.68rem', mt: 1, mb: 0.5, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: '#ef4444' }}></span> MR Performance
+                    </Typography>
+                    {[
+                      { name: 'Orders Submitted', id: 'reports_mr_submitted' },
+                      { name: 'Pending Orders', id: 'reports_mr_pending' },
+                      { name: 'Orders Approved', id: 'reports_mr_approved' },
+                      { name: 'Dispatched from Lab Orders', id: 'reports_mr_dispatched' },
+                      { name: 'Dispatched from Company', id: 'reports_mr_delivery' },
+                      { name: 'Cancelled Orders', id: 'reports_mr_cancelled' }
+                    ].map((sub) => (
+                      <ListItemButton
+                        key={sub.id}
+                        onClick={() => handleItemClick(sub.id)}
+                        sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
+                      >
+                        <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
+                      </ListItemButton>
+                    ))}
+
+                    <Typography sx={{ color: '#475569', fontWeight: 800, fontSize: '0.68rem', mt: 1.5, mb: 0.5, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: '#ef4444' }}></span> Challan Report
+                    </Typography>
+                    <ListItemButton
+                      onClick={() => handleItemClick('challan_report')}
+                      sx={activeTab === 'challan_report' ? activeSubItemSx : inactiveSubItemSx}
+                    >
+                      <ListItemText primary="Challan Report" sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
+                    </ListItemButton>
+                    <ListItemButton
+                      onClick={() => handleItemClick('dispatch_report')}
+                      sx={activeTab === 'dispatch_report' ? activeSubItemSx : inactiveSubItemSx}
+                    >
+                      <ListItemText primary="Dispatched from Lab Report" sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
+                    </ListItemButton>
+
+                    <Typography sx={{ color: '#475569', fontWeight: 800, fontSize: '0.68rem', mt: 1.5, mb: 0.5, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: '#ef4444' }}></span> Management Dashboard
+                    </Typography>
+                    {[
+                      { name: 'Overview Dashboard', id: 'reports_mgmt_overview' },
+                      { name: 'Territory-wise Analysis', id: 'reports_mgmt_territory' },
+                      { name: 'MR-wise Analysis', id: 'reports_mgmt_mr_wise' },
+                      { name: 'Day Wise Order Report', id: 'reports_mgmt_day_wise' }
+                    ].map((sub) => (
+                      <ListItemButton
+                        key={sub.id}
+                        onClick={() => handleItemClick(sub.id)}
+                        sx={activeTab === sub.id ? { ...activeSubItemSx, color: 'white' } : inactiveSubItemSx}
+                      >
+                        <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />
+                      </ListItemButton>
+                    ))}
+                  </List>
+                </Collapse>
+              )}
+            </ListItem>
+          )}
+
+          {/* Payment Report standalone menu item */}
+          {(role === 'master_admin' || (role === 'admin' && paymentManagementAccess)) && (
+            <ListItem disablePadding sx={{ mb: 0.5 }}>
+              <ListItemButton
+                onClick={() => handleItemClick('reports_payment')}
+                title={collapsed ? "Payment Report" : ""}
+                sx={{
+                  ...(activeTab === 'reports_payment' ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: activeTab === 'reports_payment' ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <PaymentIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="Payment Report" sx={{ '& .MuiListItemText-primary': { fontSize: '14px !important', fontWeight: '600 !important' } }} />}
+              </ListItemButton>
+            </ListItem>
+          )}
+
           {(role === 'master_admin' || role === 'admin') && (
             <ListItem disablePadding sx={{ mb: 0.5 }}>
               <ListItemButton
@@ -776,44 +890,6 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
               </ListItemButton>
             </ListItem>
           )}
-        </List>
-
-        {collapsed ? (
-          <Divider sx={{ my: 1.5, borderColor: 'rgba(255,255,255,0.06)' }} />
-        ) : (
-          <Typography variant="caption" sx={{ color: '#475569', fontWeight: 800, px: 2, fontSize: '0.68rem', letterSpacing: 0.8, textTransform: 'uppercase', display: 'block', mt: 3, mb: 1 }}>
-            Challan & Delivery
-          </Typography>
-        )}
-
-        <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, px: collapsed ? 1 : 0 }}>
-          {[
-            { name: 'Challan List', id: 'challan_list', icon: <DescriptionIcon sx={{ fontSize: 18 }} /> },
-            { name: 'Order Entry in Challan', id: 'challan_entry', icon: <AddIcon sx={{ fontSize: 18 }} /> },
-            { name: 'Challan Report', id: 'challan_report', icon: <AssessmentIcon sx={{ fontSize: 18 }} /> },
-            { name: 'Dispatch Report', id: 'dispatch_report', icon: <LocalShippingIcon sx={{ fontSize: 18 }} /> },
-          ].map((sub) => (
-            <ListItemButton
-              key={sub.id}
-              onClick={() => handleItemClick(sub.id)}
-              title={collapsed ? sub.name : ""}
-              sx={{
-                ...(activeTab === sub.id ? activeItemSx : {
-                  borderRadius: 1.5,
-                  py: 0.6,
-                  px: collapsed ? 1.5 : 2,
-                  color: '#64748b',
-                  justifyContent: collapsed ? 'center' : 'flex-start',
-                  '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,0.02)' }
-                })
-              }}
-            >
-              <ListItemIcon sx={{ color: activeTab === sub.id ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
-                {sub.icon}
-              </ListItemIcon>
-              {!collapsed && <ListItemText primary={sub.name} sx={{ '& .MuiListItemText-primary': { fontSize: '13px !important', fontWeight: '600 !important' } }} />}
-            </ListItemButton>
-          ))}
         </List>
       </Box>
 

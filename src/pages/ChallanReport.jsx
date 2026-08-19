@@ -415,6 +415,216 @@ const ChallanReport = () => {
     document.body.removeChild(link);
   };
 
+  const handleDownloadPDF = () => {
+    if (filteredChallans.length === 0) {
+      showNotification('Export Failed', 'There is no data available to export with the current filters.', 'info');
+      return;
+    }
+
+    let rowsHtml = '';
+    let totalAllQty = 0;
+    let totalAllAmount = 0;
+    let totalAllItems = 0;
+
+    filteredChallans.forEach((c, idx) => {
+      const ordersList = normalizeArr(c.ordersAdded);
+      const patentList = normalizeArr(c.patentAdded);
+      const totalChallanItems = ordersList.length + patentList.length;
+      
+      totalAllItems += totalChallanItems;
+      totalAllQty += (c.totalQty || 0);
+      totalAllAmount += (c.amount || 0);
+
+      rowsHtml += `
+        <tbody style="page-break-inside: avoid;">
+          <!-- Challan Header / Meta Block -->
+          <tr style="background-color: #f8fafc;">
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 8.5pt;">
+              <div style="display: flex; flex-wrap: wrap; gap: 15px; font-weight: 600;">
+                <div><strong>CHALLAN NO:</strong> <span style="color: #0d47a1;">${c.challanNo}</span></div>
+                <div><strong>DATE:</strong> ${c.date}</div>
+                <div><strong>STATUS:</strong> <span style="text-transform: uppercase;">${c.status}</span></div>
+                <div><strong>PARTY:</strong> ${c.partyName}</div>
+                <div><strong>TERRITORY:</strong> ${c.territory || '--'}</div>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 4px; font-size: 8pt; color: #475569;">
+                <div><strong>MR:</strong> ${c.mrName || '--'}</div>
+                <div><strong>TRANSPORTER:</strong> ${c.transporter || '--'}</div>
+                <div><strong>VEHICLE:</strong> ${c.vehicleNo || '--'}</div>
+                <div><strong>DRIVER:</strong> ${c.driverName || '--'} ${c.driverMobile ? `(${c.driverMobile})` : ''}</div>
+              </div>
+            </td>
+          </tr>
+      `;
+
+      if (ordersList.length > 0) {
+        rowsHtml += `
+          <tr>
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px 4px 10px;">
+              <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Orders List:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f1f5f9;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Order ID</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Group Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing Size</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Unit</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ordersList.map((item, iIdx) => `
+                    <tr>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${iIdx + 1}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; color: #0d47a1; border: 1px solid #e2e8f0;">${item.orderId ? item.orderId.split('/')[0] : '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.groupName || '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || 0}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.unit || '--'}</td>
+                      <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${item.remarks || '--'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        `;
+      }
+
+      if (patentList.length > 0) {
+        rowsHtml += `
+          <tr>
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px 4px 10px;">
+              <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Patent Items:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f1f5f9;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Group Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Item Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing Size</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Unit</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Batch No.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Mfg Date</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: right; border: 1px solid #cbd5e1;">Rate</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: right; border: 1px solid #cbd5e1;">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${patentList.map((item, pIdx) => `
+                    <tr>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${pIdx + 1}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.groupName || '--'}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${item.itemName || ''}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || 0}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.unit || '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.batchNo || '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.mfgDate || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: right; border: 1px solid #e2e8f0;">&#8377; ${(item.rate || 0).toFixed(2)}</td>
+                      <td style="padding: 4px 6px; text-align: right; font-weight: bold; border: 1px solid #e2e8f0;">&#8377; ${(item.amount || 0).toFixed(2)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        `;
+      }
+
+      rowsHtml += `
+          <!-- Summary Row for this Challan -->
+          <tr style="background-color: #fafafa;">
+            <td colspan="10" style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 8.5pt; font-weight: 700; text-align: right;">
+              Total Items: <span style="color: #0d47a1;">${totalChallanItems}</span> | 
+              Total Qty: <span style="color: #0d47a1;">${c.totalQty}</span>
+              ${patentList.length > 0 ? ` | Total Amount: <span style="color: #16a34a;">&#8377; ${c.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>` : ''}
+            </td>
+          </tr>
+          <tr style="height: 12px;"><td colspan="10" style="border: none;"></td></tr>
+        </tbody>
+      `;
+    });
+
+    const reportTitle = 'Challan Summary Report';
+    const filename = `Challan_Report_${new Date().toISOString().split('T')[0]}.pdf`;
+
+    const element = document.createElement('div');
+    element.innerHTML = `
+      <div style="width: 720px; font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: #1e293b; padding: 10px; box-sizing: border-box;">
+        <!-- Company Header -->
+        <div style="display: flex; align-items: flex-start; gap: 15px; margin-bottom: 20px;">
+          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="Logo" style="height: 48px; width: auto;" />
+          <div>
+            <div style="font-size: 13.5px; font-weight: bold; color: #000000; margin: 0;">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+            <div style="font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.4;">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+          </div>
+        </div>
+
+        <div style="font-size: 13pt; font-weight: 800; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px;">${reportTitle}</div>
+
+        <!-- Meta Table -->
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 22%;">Generated On</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${new Date().toLocaleString('en-GB')}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 22%;">Total Challans</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${filteredChallans.length}</td>
+          </tr>
+        </table>
+
+        <!-- Main Body -->
+        <div style="font-size: 10pt; font-weight: 800; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px;">Detailed Challans Log</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          ${rowsHtml}
+        </table>
+
+        <!-- Grand Total Banner -->
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+          <tr style="background-color: #f8fafc; font-weight: bold;">
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt;">Total Challans: ${filteredChallans.length}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt;">Total Items: ${totalAllItems}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt;">Total Qty: ${totalAllQty}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 9.5pt; text-align: right;">Grand Total: &#8377; ${totalAllAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+          </tr>
+        </table>
+
+        <table style="width: 100%; margin-top: 60px; border: none;">
+          <tr>
+            <td style="text-align: right; padding-right: 40px; font-size: 9.5pt; font-weight: bold; color: #475569;">
+              <div style="width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 0 8px auto;"></div>
+              Signature &amp; Stamp
+            </td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    const runPdfExport = () => {
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+      window.html2pdf().set(opt).from(element).save();
+    };
+
+    if (window.html2pdf) {
+      runPdfExport();
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = runPdfExport;
+      document.body.appendChild(script);
+    }
+  };
+
   const handlePrintChallan = (challan) => {
     const ordersList = normalizeArr(challan.ordersAdded);
     const patentList = normalizeArr(challan.patentAdded);
@@ -595,13 +805,9 @@ const ChallanReport = () => {
 
         <table class="footer-signs">
           <tr>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Receiver's Signature
-            </td>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Authorized Signatory
+            <td class="sign-cell" style="text-align: right; padding-right: 40px;">
+              <div class="sign-line" style="margin-left: auto; margin-right: 0;"></div>
+              Signature & Stamp
             </td>
           </tr>
         </table>
@@ -948,6 +1154,9 @@ const ChallanReport = () => {
         <div className="report-actions">
           <button className="btn-outline-action" onClick={fetchData}>
             <RefreshIcon /> Refresh
+          </button>
+          <button className="btn-outline-action" onClick={handleDownloadPDF}>
+            <ExportIcon /> Export PDF
           </button>
           <button className="btn-solid-action" onClick={handleExportExcel}>
             <ExportIcon /> Export Excel
@@ -1530,9 +1739,9 @@ const ChallanReport = () => {
                 Grand Total: <b style={{ color: '#16a34a' }}>₹ {viewChallan.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</b>
               </div>
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button className="btn-solid-action" onClick={() => handlePrintChallan(viewChallan)} style={{ background: '#0d47a1' }}>
+                {/* <button className="btn-solid-action" onClick={() => handlePrintChallan(viewChallan)} style={{ background: '#0d47a1' }}>
                   Print Challan
-                </button>
+                </button> */}
                 <button className="btn-solid-action" onClick={() => setSelectedViewChallan(null)} style={{ background: '#64748b' }}>
                   Close
                 </button>

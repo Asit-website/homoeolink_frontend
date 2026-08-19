@@ -132,4 +132,6 @@ html, body, #root {
 .css-spaw4i-MuiTypography-root{
   color: #ffffffeb !important;
 }
-
+.print-content-body .css-1ni1aap{
+  bottom:0px !important;
+}

@@ -32,7 +32,11 @@ import {
   Drawer,
   Chip,
   Divider,
-  Pagination
+  Pagination,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions
 } from '@mui/material';
 import drScdLogoImg from '../assets/dr.scdebs-logo.png';
 import PlaceOrder from './PlaceOrder';
@@ -53,6 +57,7 @@ import AdminPayments from './AdminPayments';
 import Payments from './Payments';
 import ChallanReport from './ChallanReport';
 import DispatchReport from './DispatchReport';
+import PaymentReport from './PaymentReport';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -121,6 +126,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     if (pathname.includes('/challan-report')) return 'challan_report';
     if (pathname.includes('/dispatch-report')) return 'dispatch_report';
     if (pathname.includes('/reports')) {
+      if (pathname.includes('/reports/payment-report')) return 'reports_payment';
       if (pathname.includes('/reports/mr-submitted')) return 'reports_mr_submitted';
       if (pathname.includes('/reports/mr-approved')) return 'reports_mr_approved';
       if (pathname.includes('/reports/mr-pending')) return 'reports_mr_pending';
@@ -152,6 +158,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   const activeMenu = getMenuFromPath(location.pathname);
 
   const navigateMenu = (tabId) => {
+    setMrSearchQuery('');
     const pathMap = {
       order_management: '/deo/order-management',
       tracking_orders: '/deo/tracking-orders',
@@ -179,6 +186,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       reports_mgmt_territory: '/deo/reports/mgmt-territory',
       reports_mgmt_mr_wise: '/deo/reports/mgmt-mr-wise',
       reports_mgmt_day_wise: '/deo/reports/mgmt-day-wise',
+      reports_payment: '/deo/reports/payment-report',
       settings: '/deo/settings',
       my_profile: '/deo/my-profile',
       payment_management: '/deo/payment-management',
@@ -362,6 +370,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   // Tracking panel state
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [trackingPanelOpen, setTrackingPanelOpen] = useState(false);
+  const [showGroupsPopup, setShowGroupsPopup] = useState(false);
 
   const generateNextMrCode = (existingMrs) => {
     let maxNum = 0;
@@ -439,6 +448,8 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedMR, setSelectedMR] = useState('');
+  const [selectedParty, setSelectedParty] = useState('');
+  const [mrSearchQuery, setMrSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState(null);
   const [toDate, setToDate] = useState(null);
 
@@ -456,7 +467,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedStatus, selectedMR, fromDate, toDate]);
+  }, [searchTerm, selectedStatus, selectedMR, selectedParty, fromDate, toDate]);
 
   useEffect(() => {
     setTrackPage(1);
@@ -517,6 +528,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     setSearchTerm('');
     setSelectedStatus('');
     setSelectedMR('');
+    setSelectedParty('');
     setFromDate(null);
     setToDate(null);
   };
@@ -529,7 +541,56 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   };
 
   // Filter Orders logic (All Orders / Processing)
-  const uniqueMRs = [...new Set(orders.map(o => o.mrName).filter(Boolean))];
+  const uniqueMRs = [...new Set([
+    ...mrs.map(m => m.name).filter(Boolean),
+    ...orders.map(o => o.mrName).filter(Boolean)
+  ])].sort();
+
+  const selectedMrRecord = mrs.find(m => m.name === selectedMR);
+  const selectedMrCode = selectedMrRecord?.code || '';
+
+  const uniqueParties = [...new Set([
+    ...parties
+      .filter(p => {
+        if (!selectedMR) return true;
+        const pMrName = (p.mrName || '').toLowerCase();
+        const pMrCode = (p.mrCode || '').toLowerCase();
+        const selName = selectedMR.toLowerCase();
+        const selCode = selectedMrCode.toLowerCase();
+        return (
+          pMrName.includes(selName) ||
+          (pMrCode && selCode && pMrCode === selCode)
+        );
+      })
+      .map(p => p.name)
+      .filter(Boolean),
+    ...orders
+      .filter(o => {
+        if (!selectedMR) return true;
+        const oMrName = (o.mrName || '').toLowerCase();
+        const selName = selectedMR.toLowerCase();
+        const selCode = selectedMrCode.toLowerCase();
+        return (
+          oMrName.includes(selName) ||
+          (o.mrCode && selCode && String(o.mrCode).toLowerCase() === selCode)
+        );
+      })
+      .map(o => o.partyName)
+      .filter(Boolean)
+  ])].sort();
+
+  const getOrderSerial = (order) => {
+    const base = (order.orderNo || order.id || '');
+    const firstPart = String(base).includes('/') ? String(base).split('/')[0] : String(base);
+    const num = parseInt(firstPart.replace(/SCDORD/gi, ''), 10);
+    return isNaN(num) ? 0 : num;
+  };
+
+  const getOrderTimestamp = (order) => {
+    const dt = `${order.date || ''} ${order.time || ''}`.trim();
+    const parsed = new Date(dt);
+    return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+  };
 
   const filteredOrders = orders.filter(order => {
     const matchesSearch = 
@@ -538,7 +599,10 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       (order.mrName && order.mrName.toLowerCase().includes(searchTerm.toLowerCase()));
     
     const matchesStatus = selectedStatus === '' || order.status === selectedStatus;
-    const matchesMR = selectedMR === '' || order.mrName === selectedMR;
+    const matchesMR = !selectedMR || 
+      (order.mrName || '').toLowerCase().includes(selectedMR.toLowerCase()) ||
+      (order.mrCode && selectedMrCode && String(order.mrCode).toLowerCase() === selectedMrCode.toLowerCase());
+    const matchesParty = selectedParty === '' || order.partyName === selectedParty;
     
     let matchesDate = true;
     if (fromDate || toDate) {
@@ -551,7 +615,15 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       }
     }
     
-    return matchesSearch && matchesStatus && matchesMR && matchesDate;
+    return matchesSearch && matchesStatus && matchesMR && matchesParty && matchesDate;
+  }).sort((a, b) => {
+    const aPending = String(a.status || '').toLowerCase() === 'pending';
+    const bPending = String(b.status || '').toLowerCase() === 'pending';
+    if (aPending !== bPending) return aPending ? 1 : -1;
+    if (aPending && bPending) {
+      return getOrderTimestamp(b) - getOrderTimestamp(a);
+    }
+    return getOrderSerial(b) - getOrderSerial(a);
   });
 
   // Filter Orders logic (Tracking Orders)
@@ -657,8 +729,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Item Name</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Packing Size</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Remarks</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
         </tr>
       `;
 
@@ -671,8 +742,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0f172a; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.item || item.name || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif;">${item.packingSize || item.packing || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${item.qty || item.quantity || 0}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">${item.unit || ""}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.remarks || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${item.remarks || "--"}</td>
           </tr>
         `;
       });
@@ -685,8 +755,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Group Name</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Packing Size</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">Remarks</th>
           </tr>
         `;
 
@@ -698,8 +767,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 700; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${gName}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${grp.size || "--"}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${grp.count || 0}</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">--</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${grp.remarks || "--"}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">${grp.remarks || "--"}</td>
             </tr>
           `;
         });
@@ -784,13 +852,217 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     if (showToast) showToast('Excel sheet exported successfully!', 'success');
   };
 
+  const handleExportOrdersPDF = (targetOrders) => {
+    if (!targetOrders || targetOrders.length === 0) {
+      if (showToast) showToast('No order data available to export.', 'info');
+      return;
+    }
+
+    const runExport = () => {
+      const element = document.createElement('div');
+
+      let rowsHtml = '';
+      let totalAllQty = 0;
+      let totalAllItems = 0;
+
+      const parseJSON = (val) => {
+        if (!val) return [];
+        if (Array.isArray(val)) return val;
+        try { return JSON.parse(val); } catch { return []; }
+      };
+
+      targetOrders.forEach((o, idx) => {
+        const itemsList = parseJSON(o.items);
+        const groupsList = parseJSON(o.groups);
+        const isPending = String(o.status || '').toLowerCase() === 'pending';
+
+        const totalOrderItems = itemsList.length;
+        let totalOrderQty = 0;
+        if (!isPending && groupsList.length > 0) {
+          totalOrderQty = groupsList.reduce((s, g) => s + (parseInt(g.count) || 0), 0);
+        } else {
+          totalOrderQty = itemsList.reduce((s, i) => s + (i.qty || i.quantity || 0), 0);
+        }
+        totalAllItems += totalOrderItems;
+        totalAllQty += totalOrderQty;
+
+        const orderPhotos = Array.isArray(o.photos) && o.photos.length > 0
+          ? o.photos : (o.photoUrl ? [o.photoUrl] : []);
+
+        // Main order row
+        rowsHtml += `
+          <tbody style="page-break-inside: avoid;">
+            <tr style="background-color: #f8fafc;">
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; text-align: center; font-weight: bold; width: 40px;">${idx + 1}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: bold; color: #1e293b;">${formatOrderNoForDisplay(o)}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.date} ${o.time || ''}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: bold;">${o.partyName || '--'}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: bold; text-transform: uppercase;">${o.status || 'Pending'}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.mrName || '--'}</td>
+            </tr>
+            <tr>
+              <td colspan="6" style="border: 1px solid #cbd5e1; padding: 10px 15px 14px 40px; background-color: #fcfcfc;">
+        `;
+
+        // Attachments
+        if (orderPhotos.length > 0) {
+          let linksHtml = '';
+          orderPhotos.forEach((pUrl, pIdx) => {
+            const isPdfFile = pUrl && (pUrl.startsWith('data:application/pdf') || pUrl.toLowerCase().includes('.pdf'));
+            const label = isPdfFile ? `View PDF ${pIdx + 1}` : `View Photo ${pIdx + 1}`;
+            linksHtml += `<a href="${API_BASE_URL}/api/orders/${o.dbId || o.id}/photo?index=${pIdx}" target="_blank" style="color: #1e293b; font-weight: bold; text-decoration: underline; font-size: 8pt; margin-right: 12px;">${label}</a>`;
+          });
+          rowsHtml += `<div style="margin-bottom: 8px; font-size: 8pt;"><span style="font-weight: 700; color: #475569; text-transform: uppercase;">Attachments: </span>${linksHtml}</div>`;
+        }
+
+        // Items sub-table
+        if (itemsList.length > 0) {
+          rowsHtml += `
+            <div style="margin-bottom: 8px;">
+              <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Items List:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f1f5f9; border-bottom: 1px solid #cbd5e1;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Category</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Item Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${itemsList.map((item, iIdx) => `
+                    <tr style="border-bottom: 1px dashed #e2e8f0;">
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${iIdx + 1}</td>
+                      <td style="padding: 4px 6px; font-weight: 600; color: #475569; border: 1px solid #e2e8f0;">${item.category || '--'}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${item.item || item.name || '--'}</td>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || item.packing || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || item.quantity || 0}</td>
+                      <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${item.remarks || '--'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        // Groups sub-table
+        if (!isPending && groupsList.length > 0) {
+          rowsHtml += `
+            <div>
+              <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin: 6px 0 4px 0;">Group Packaging:</div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+                <thead>
+                  <tr style="background-color: #f1f5f9; border-bottom: 1px solid #cbd5e1;">
+                    <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Group Name</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing Size</th>
+                    <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                    <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${groupsList.map((grp, gIdx) => {
+                    const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : (grp.name || '--');
+                    return `
+                      <tr style="border-bottom: 1px dashed #e2e8f0;">
+                        <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${gIdx + 1}</td>
+                        <td style="padding: 4px 6px; font-weight: 700; border: 1px solid #e2e8f0;">${gName}</td>
+                        <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${grp.size || '--'}</td>
+                        <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${grp.count || 0}</td>
+                        <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${grp.remarks || '--'}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        rowsHtml += `
+              </td>
+            </tr>
+          </tbody>
+        `;
+      });
+
+      element.innerHTML = `
+        <div style="width: 720px; font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: #1e293b; padding: 10px; box-sizing: border-box;">
+          <div style="display: flex; align-items: flex-start; gap: 15px; margin-bottom: 20px;">
+            <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="DR. S.C. DEB Logo" style="height: 48px; width: auto;" />
+            <div>
+              <div style="font-size: 13.5px; font-weight: bold; color: #000000; margin: 0;">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+              <div style="font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.4;">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+            </div>
+          </div>
+
+          <div style="font-size: 13pt; font-weight: 800; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px;">Sales Orders Log Report</div>
+
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+            <thead>
+              <tr>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: center; width: 40px; letter-spacing: 0.3px;">Sl.</th>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px;">Order ID</th>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px;">Order Date</th>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px;">Party Name</th>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px;">Status</th>
+                <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px;">Sales Representative</th>
+              </tr>
+            </thead>
+            ${rowsHtml}
+          </table>
+
+          <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+            <tr>
+              <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Orders: ${targetOrders.length}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Items: ${totalAllItems}</td>
+              <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc; text-align: right;">Grand Total Quantity: ${totalAllQty}</td>
+            </tr>
+          </table>
+
+          <table style="width: 100%; margin-top: 60px; border: none;">
+            <tr>
+              <td style="text-align: right; padding-right: 40px; font-size: 9.5pt; font-weight: bold; color: #475569;">
+                <div style="width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 0 8px auto;"></div>
+                Signature &amp; Stamp
+              </td>
+            </tr>
+          </table>
+        </div>
+      `;
+
+      const opt = {
+        margin:       [10, 10, 10, 10],
+        filename:     `Sales_Orders_Report_${new Date().toISOString().split('T')[0]}.pdf`,
+        image:        { type: 'jpeg', quality: 0.98 },
+        html2canvas:  { scale: 2, useCORS: true },
+        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+
+      window.html2pdf().set(opt).from(element).save();
+    };
+
+    if (window.html2pdf) {
+      runExport();
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = runExport;
+      document.body.appendChild(script);
+    }
+  };
+
+
   const getStatusChipStyles = (status) => {
     switch (status) {
       case 'Pending':
         return { bgcolor: '#fff7ed', color: '#ea580c', border: '1px solid #ffedd5' };
       case 'Approved':
         return { bgcolor: '#f0fdf4', color: '#16a34a', border: '1px solid #dcfce7' };
-      case 'Dispatched':
+      case 'Dispatched from Lab':
         return { bgcolor: '#eff6ff', color: '#2563eb', border: '1px solid #dbeafe' };
       case 'Cancelled':
         return { bgcolor: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' };
@@ -805,13 +1077,22 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
         return <AccessTimeIcon sx={{ fontSize: 13, mr: 0.5 }} />;
       case 'Approved':
         return <TaskAltIcon sx={{ fontSize: 13, mr: 0.5 }} />;
-      case 'Dispatched':
+      case 'Dispatched from Lab':
         return <LocalShippingIcon sx={{ fontSize: 13, mr: 0.5 }} />;
       case 'Cancelled':
         return <BlockIcon sx={{ fontSize: 13, mr: 0.5 }} />;
       default:
         return null;
     }
+  };
+
+  const getGroupsList = (order) => {
+    let groups = order?.groups;
+    if (groups && typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch (e) { groups = null; }
+    }
+    if (!Array.isArray(groups)) groups = [];
+    return groups;
   };
 
 
@@ -1028,40 +1309,118 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                   <Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No MRs found. Please add MRs first.</Typography>
                 </Box>
               ) : (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2.5 }}>
-                  {mrs.filter(mr => mr.status === 'active' || mr.status === 'Active' || !mr.status).map(mr => (
-                    <Box
-                      key={mr.id || mr.code}
-                      onClick={() => {
-                        setSelectedMrForOrder({ name: mr.name, code: mr.code || mr.mrCode, id: mr.id });
-                        navigateMenu('select_party_for_order');
+                <Box sx={{ width: '100%' }}>
+                  <Box sx={{ mb: 4, ml: 3.5, maxWidth: 400 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      placeholder="Search MR by name, code, mobile, username..."
+                      value={mrSearchQuery}
+                      onChange={(e) => setMrSearchQuery(e.target.value)}
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
+                          </InputAdornment>
+                        ),
+                        endAdornment: mrSearchQuery && (
+                          <InputAdornment position="end">
+                            <IconButton size="small" onClick={() => setMrSearchQuery('')}>
+                              <ClearIcon sx={{ fontSize: 18 }} />
+                            </IconButton>
+                          </InputAdornment>
+                        )
                       }}
                       sx={{
-                        width: { xs: '100%', sm: 'calc(50% - 10px)', md: 'calc(33.33% - 14px)' },
-                        bgcolor: 'white', border: '2px solid #e2e8f0', borderRadius: 3.5,
-                        p: 3, cursor: 'pointer', transition: 'all 0.2s',
-                        '&:hover': { borderColor: '#d32f2f', boxShadow: '0 6px 20px rgba(211,47,47,0.12)', transform: 'translateY(-2px)' }
+                        '& .MuiOutlinedInput-root': {
+                          borderRadius: 3,
+                          bgcolor: 'white',
+                          border: '1.5px solid #e2e8f0',
+                          '& fieldset': { border: 'none' },
+                          '&:hover fieldset': { border: 'none' },
+                          '&.Mui-focused fieldset': { border: 'none' },
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+                          transition: 'all 0.2s',
+                          '&.Mui-focused': {
+                            borderColor: '#d32f2f',
+                            boxShadow: '0 4px 12px rgba(211,47,47,0.08)'
+                          }
+                        }
                       }}
-                    >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <Box sx={{
-                          width: 48, height: 48, borderRadius: '50%', bgcolor: '#fff5f5',
-                          border: '2px solid #fecaca', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: '1.1rem', fontWeight: 900, color: '#d32f2f', flexShrink: 0
-                        }}>
-                          {(mr.name || '').slice(0, 2).toUpperCase()}
+                    />
+                  </Box>
+
+                  {(() => {
+                    const filtered = mrs
+                      .filter(mr => mr.status === 'active' || mr.status === 'Active' || !mr.status)
+                      .filter(mr => {
+                        if (!mrSearchQuery) return true;
+                        const q = mrSearchQuery.toLowerCase();
+                        const name = (mr.name || '').toLowerCase();
+                        const phone = (mr.phone || mr.mobile || '').toLowerCase();
+                        const code = (mr.code || mr.mrCode || '').toLowerCase();
+                        const username = (mr.username || '').toLowerCase();
+                        return name.includes(q) || phone.includes(q) || code.includes(q) || username.includes(q);
+                      });
+
+                    if (filtered.length === 0) {
+                      return (
+                        <Box sx={{ width: '100%', textAlign: 'center', py: 10 }}>
+                          <Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No Medical Representatives match your search.</Typography>
                         </Box>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem', mb: 0.2 }}>{mr.name}</Typography>
-                          <Typography sx={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>{mr.code || mr.mrCode}</Typography>
-                          {mr.territory && <Typography sx={{ fontSize: '0.72rem', color: '#94a3b8', mt: 0.2 }}>{mr.territory}</Typography>}
-                        </Box>
-                        <Box sx={{ ml: 'auto', color: '#d32f2f', opacity: 0.6 }}>
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                        </Box>
+                      );
+                    }
+
+                    return (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2.5, width: '100%' }}>
+                        {filtered.map(mr => (
+                          <Box
+                            key={mr.id || mr.code}
+                            onClick={() => {
+                              setSelectedMrForOrder({ name: mr.name, code: mr.code || mr.mrCode, id: mr.id });
+                              navigateMenu('select_party_for_order');
+                            }}
+                            sx={{
+                              width: { xs: '100%', sm: 'calc(50% - 10px)', md: 'calc(33.33% - 14px)' },
+                              bgcolor: 'white', border: '2px solid #e2e8f0', borderRadius: 3.5,
+                              p: 3, cursor: 'pointer', transition: 'all 0.2s',
+                              '&:hover': { borderColor: '#d32f2f', boxShadow: '0 6px 20px rgba(211,47,47,0.12)', transform: 'translateY(-2px)' }
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                              {mr.photo ? (
+                                <Box 
+                                  component="img"
+                                  src={mr.photo}
+                                  alt={mr.name}
+                                  sx={{
+                                    width: 48, height: 48, borderRadius: '50%', 
+                                    border: '2px solid #fecaca', objectFit: 'cover', flexShrink: 0
+                                  }}
+                                />
+                              ) : (
+                                <Box sx={{
+                                  width: 48, height: 48, borderRadius: '50%', bgcolor: '#fff5f5',
+                                  border: '2px solid #fecaca', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  fontSize: '1.1rem', fontWeight: 900, color: '#d32f2f', flexShrink: 0
+                                }}>
+                                  {(mr.name || '').slice(0, 2).toUpperCase()}
+                                </Box>
+                              )}
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem', mb: 0.2 }}>{mr.name}</Typography>
+                                <Typography sx={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>{mr.code || mr.mrCode}</Typography>
+                                {mr.territory && <Typography sx={{ fontSize: '0.72rem', color: '#94a3b8', mt: 0.2 }}>{mr.territory}</Typography>}
+                              </Box>
+                              <Box sx={{ ml: 'auto', color: '#d32f2f', opacity: 0.6 }}>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                              </Box>
+                            </Box>
+                          </Box>
+                        ))}
                       </Box>
-                    </Box>
-                  ))}
+                    );
+                  })()}
                 </Box>
               )}
             </Box>
@@ -1384,36 +1743,114 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
               {mrs.length === 0 ? (
                 <Box sx={{ textAlign: 'center', py: 10 }}><Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No MRs found.</Typography></Box>
               ) : (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2.5 }}>
-                  {mrs.filter(mr => mr.status === 'active' || mr.status === 'Active' || !mr.status).map(mr => (
-                    <Box
-                      key={mr.id || mr.code}
-                      onClick={() => {
-                        setSelectedMrForPayment({ name: mr.name, code: mr.code || mr.mrCode, id: mr.id });
-                        navigateMenu('select_party_for_payment');
+                <Box sx={{ width: '100%' }}>
+                  <Box sx={{ mb: 4, ml: 3.5, maxWidth: 400 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      placeholder="Search MR by name, code, mobile, username..."
+                      value={mrSearchQuery}
+                      onChange={(e) => setMrSearchQuery(e.target.value)}
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
+                          </InputAdornment>
+                        ),
+                        endAdornment: mrSearchQuery && (
+                          <InputAdornment position="end">
+                            <IconButton size="small" onClick={() => setMrSearchQuery('')}>
+                              <ClearIcon sx={{ fontSize: 18 }} />
+                            </IconButton>
+                          </InputAdornment>
+                        )
                       }}
                       sx={{
-                        width: { xs: '100%', sm: 'calc(50% - 10px)', md: 'calc(33.33% - 14px)' },
-                        bgcolor: 'white', border: '2px solid #e2e8f0', borderRadius: 3.5,
-                        p: 3, cursor: 'pointer', transition: 'all 0.2s',
-                        '&:hover': { borderColor: '#16a34a', boxShadow: '0 6px 20px rgba(22,163,74,0.12)', transform: 'translateY(-2px)' }
+                        '& .MuiOutlinedInput-root': {
+                          borderRadius: 3,
+                          bgcolor: 'white',
+                          border: '1.5px solid #e2e8f0',
+                          '& fieldset': { border: 'none' },
+                          '&:hover fieldset': { border: 'none' },
+                          '&.Mui-focused fieldset': { border: 'none' },
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+                          transition: 'all 0.2s',
+                          '&.Mui-focused': {
+                            borderColor: '#16a34a',
+                            boxShadow: '0 4px 12px rgba(22,163,74,0.08)'
+                          }
+                        }
                       }}
-                    >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <Box sx={{ width: 48, height: 48, borderRadius: '50%', bgcolor: '#f0fdf4', border: '2px solid #bbf7d0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 900, color: '#16a34a', flexShrink: 0 }}>
-                          {(mr.name || '').slice(0, 2).toUpperCase()}
+                    />
+                  </Box>
+
+                  {(() => {
+                    const filtered = mrs
+                      .filter(mr => mr.status === 'active' || mr.status === 'Active' || !mr.status)
+                      .filter(mr => {
+                        if (!mrSearchQuery) return true;
+                        const q = mrSearchQuery.toLowerCase();
+                        const name = (mr.name || '').toLowerCase();
+                        const phone = (mr.phone || mr.mobile || '').toLowerCase();
+                        const code = (mr.code || mr.mrCode || '').toLowerCase();
+                        const username = (mr.username || '').toLowerCase();
+                        return name.includes(q) || phone.includes(q) || code.includes(q) || username.includes(q);
+                      });
+
+                    if (filtered.length === 0) {
+                      return (
+                        <Box sx={{ width: '100%', textAlign: 'center', py: 10 }}>
+                          <Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No Medical Representatives match your search.</Typography>
                         </Box>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem', mb: 0.2 }}>{mr.name}</Typography>
-                          <Typography sx={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>{mr.code || mr.mrCode}</Typography>
-                          {mr.territory && <Typography sx={{ fontSize: '0.72rem', color: '#94a3b8', mt: 0.2 }}>{mr.territory}</Typography>}
-                        </Box>
-                        <Box sx={{ ml: 'auto', color: '#16a34a', opacity: 0.7 }}>
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                        </Box>
+                      );
+                    }
+
+                    return (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2.5, width: '100%' }}>
+                        {filtered.map(mr => (
+                          <Box
+                            key={mr.id || mr.code}
+                            onClick={() => {
+                              setSelectedMrForPayment({ name: mr.name, code: mr.code || mr.mrCode, id: mr.id });
+                              navigateMenu('select_party_for_payment');
+                            }}
+                            sx={{
+                              width: { xs: '100%', sm: 'calc(50% - 10px)', md: 'calc(33.33% - 14px)' },
+                              bgcolor: 'white', border: '2px solid #e2e8f0', borderRadius: 3.5,
+                              p: 3, cursor: 'pointer', transition: 'all 0.2s',
+                              '&:hover': { borderColor: '#16a34a', boxShadow: '0 6px 20px rgba(22,163,74,0.12)', transform: 'translateY(-2px)' }
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                              {mr.photo ? (
+                                <Box 
+                                  component="img"
+                                  src={mr.photo}
+                                  alt={mr.name}
+                                  sx={{
+                                    width: 48, height: 48, borderRadius: '50%', 
+                                    border: '2px solid #bbf7d0', objectFit: 'cover', flexShrink: 0
+                                  }}
+                                />
+                              ) : (
+                                <Box sx={{ width: 48, height: 48, borderRadius: '50%', bgcolor: '#f0fdf4', border: '2px solid #bbf7d0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 900, color: '#16a34a', flexShrink: 0 }}>
+                                  {(mr.name || '').slice(0, 2).toUpperCase()}
+                                </Box>
+                              )}
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem', mb: 0.2 }}>{mr.name}</Typography>
+                                <Typography sx={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>{mr.code || mr.mrCode}</Typography>
+                                {mr.territory && <Typography sx={{ fontSize: '0.72rem', color: '#94a3b8', mt: 0.2 }}>{mr.territory}</Typography>}
+                              </Box>
+                              <Box sx={{ ml: 'auto', color: '#16a34a', opacity: 0.7 }}>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                              </Box>
+                            </Box>
+                          </Box>
+                        ))}
                       </Box>
-                    </Box>
-                  ))}
+                    );
+                  })()}
                 </Box>
               )}
             </Box>
@@ -1462,62 +1899,118 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
             </Box>
           ) : activeMenu === 'payment_management' ? (
             <AdminPayments showToast={showToast} userRole={userRole} />
+          ) : activeMenu === 'reports_payment' ? (
+            (userRole === 'master_admin' || (userRole === 'admin' && paymentManagementAccess)) ? (
+              <PaymentReport showToast={showToast} />
+            ) : (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Only Master Admin and authorized Admins are permitted to view the Payment Report.
+                </Typography>
+              </Box>
+            )
           ) : activeMenu.startsWith('reports') ? (
-            <Reports activeSubmenu={activeMenu} onTabChange={navigateMenu} />
+            (userRole === 'admin' && paymentManagementAccess && !orderManagementAccess) ? (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Admins with Payment Management Access are not permitted to view Reports.
+                </Typography>
+              </Box>
+            ) : (
+              <Reports activeSubmenu={activeMenu} onTabChange={navigateMenu} />
+            )
           ) : activeMenu === 'challan_list' || activeMenu === 'challan_history' ? (
-            <ChallanList 
-              challans={challans}
-              userRole={userRole}
-              onAddChallanClick={() => {
-                setEditingChallan(null);
-                sessionStorage.removeItem('editingChallan');
-                sessionStorage.removeItem('editingChallanId');
-                navigateMenu('challan_entry');
-              }}
-              onEditChallanClick={(challan) => {
-                setEditingChallan(challan);
-                navigateMenu('challan_entry');
-              }}
-              onDeleteChallanClick={async (challan) => {
-                if (userRole !== 'master_admin') {
-                  showToast('Unauthorized: Only Master Admin can delete challans.', 'error');
-                  return;
-                }
-                try {
-                  const response = await fetch(`${API_BASE_URL}/api/challans/${challan.dbId || challan.id}`, {
-                    method: 'DELETE'
-                  });
-                  if (response.ok) {
-                    showToast('Challan deleted successfully.', 'success');
-                    fetchChallans();
-                  } else {
-                    const err = await response.json();
-                    showToast(err.message || 'Failed to delete challan.', 'error');
+            (userRole === 'admin' && paymentManagementAccess && !orderManagementAccess) ? (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Admins with Payment Management Access are not permitted to view Challans.
+                </Typography>
+              </Box>
+            ) : (
+              <ChallanList 
+                challans={challans}
+                userRole={userRole}
+                onAddChallanClick={() => {
+                  setEditingChallan(null);
+                  sessionStorage.removeItem('editingChallan');
+                  sessionStorage.removeItem('editingChallanId');
+                  navigateMenu('challan_entry');
+                }}
+                onEditChallanClick={(challan) => {
+                  setEditingChallan(challan);
+                  navigateMenu('challan_entry');
+                }}
+                onDeleteChallanClick={async (challan) => {
+                  if (userRole !== 'master_admin') {
+                    showToast('Unauthorized: Only Master Admin can delete challans.', 'error');
+                    return;
                   }
-                } catch (error) {
-                  showToast('Error deleting challan.', 'error');
-                }
-              }}
-            />
+                  try {
+                    const response = await fetch(`${API_BASE_URL}/api/challans/${challan.dbId || challan.id}`, {
+                      method: 'DELETE'
+                    });
+                    if (response.ok) {
+                      showToast('Challan deleted successfully.', 'success');
+                      fetchChallans();
+                    } else {
+                      const err = await response.json();
+                      showToast(err.message || 'Failed to delete challan.', 'error');
+                    }
+                  } catch (error) {
+                    showToast('Error deleting challan.', 'error');
+                  }
+                }}
+              />
+            )
           ) : activeMenu === 'challan_entry' ? (
-            <ChallanEntry 
-              challans={challans}
-              setChallans={setChallans}
-              editingChallan={editingChallan}
-              setEditingChallan={setEditingChallan}
-              orders={orders}
-              fetchChallans={fetchChallans}
-              onBack={() => {
-                setEditingChallan(null);
-                sessionStorage.removeItem('editingChallan');
-                sessionStorage.removeItem('editingChallanId');
-                navigateMenu('challan_list');
-              }}
-            />
+            (userRole === 'admin' && paymentManagementAccess && !orderManagementAccess) ? (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Admins with Payment Management Access are not permitted to edit Challans.
+                </Typography>
+              </Box>
+            ) : (
+              <ChallanEntry 
+                challans={challans}
+                setChallans={setChallans}
+                editingChallan={editingChallan}
+                setEditingChallan={setEditingChallan}
+                orders={orders}
+                fetchChallans={fetchChallans}
+                onBack={() => {
+                  setEditingChallan(null);
+                  sessionStorage.removeItem('editingChallan');
+                  sessionStorage.removeItem('editingChallanId');
+                  navigateMenu('challan_list');
+                }}
+              />
+            )
           ) : activeMenu === 'challan_report' ? (
-            <ChallanReport />
+            (userRole === 'admin' && paymentManagementAccess && !orderManagementAccess) ? (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Admins with Payment Management Access are not permitted to view Challan Reports.
+                </Typography>
+              </Box>
+            ) : (
+              <ChallanReport />
+            )
           ) : activeMenu === 'dispatch_report' ? (
-            <DispatchReport />
+            (userRole === 'admin' && paymentManagementAccess && !orderManagementAccess) ? (
+              <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
+                <Typography variant="h5" color="error" sx={{ fontWeight: 900, mb: 1 }}>Access Denied</Typography>
+                <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  Admins with Payment Management Access are not permitted to view Dispatch Reports.
+                </Typography>
+              </Box>
+            ) : (
+              <DispatchReport />
+            )
           ) : activeMenu === 'tracking_orders' ? (
             /* ── TRACKING ORDERS VIEW ── */
             <Box sx={{ display: 'flex', gap: 0, position: 'relative', minHeight: 0 }}>
@@ -1536,7 +2029,10 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                   <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
                     <Button variant="outlined" startIcon={<FileDownloadIcon />}
                       onClick={() => handleExportOrdersExcel(filteredTrackingOrders)}
-                      sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Export</Button>
+                      sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Export Excel</Button>
+                    <Button variant="outlined" startIcon={<FileDownloadIcon />}
+                      onClick={() => handleExportOrdersPDF(filteredTrackingOrders)}
+                      sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Export PDF</Button>
                     <Button variant="outlined" startIcon={<RefreshIcon />}
                       onClick={() => fetchOrders()}
                       sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Refresh</Button>
@@ -1552,7 +2048,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                     { title: 'Total Orders',   value: orders.length,                                         color: '#2563eb', icon: <DescriptionIcon />,    bg: 'rgba(37,99,235,0.08)' },
                     { title: 'Pending',        value: orders.filter(o => o.status === 'Pending').length,     color: '#ea580c', icon: <AccessTimeIcon />,      bg: 'rgba(234,88,12,0.08)' },
                     { title: 'Approved',       value: orders.filter(o => o.status === 'Approved').length,    color: '#16a34a', icon: <TaskAltIcon />,         bg: 'rgba(22,163,74,0.08)' },
-                    { title: 'Dispatched',     value: orders.filter(o => o.status === 'Dispatched').length,  color: '#2563eb', icon: <LocalShippingIcon />,   bg: 'rgba(37,99,235,0.08)' },
+                    { title: 'Dispatched from Lab', value: orders.filter(o => o.status === 'Dispatched from Lab').length,  color: '#2563eb', icon: <LocalShippingIcon />,   bg: 'rgba(37,99,235,0.08)' },
                     { title: 'Cancelled',      value: orders.filter(o => o.status === 'Cancelled').length,   color: '#dc2626', icon: <BlockIcon />,           bg: 'rgba(220,38,38,0.08)' },
                   ].map(card => (
                     <Box key={card.title} sx={{ flex: { xs: '1 1 100%', sm: '1 1 45%', md: '1 1 0px' }, minWidth: '160px' }}>
@@ -1619,7 +2115,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                         <MenuItem value="">Select Status</MenuItem>
                         <MenuItem value="Pending">Pending</MenuItem>
                         <MenuItem value="Approved">Approved</MenuItem>
-                        <MenuItem value="Dispatched">Dispatched</MenuItem>
+                        <MenuItem value="Dispatched from Lab">Dispatched from Lab</MenuItem>
                         <MenuItem value="Cancelled">Cancelled</MenuItem>
                       </Select>
                       <Button 
@@ -1797,23 +2293,40 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                       <Typography sx={{ fontSize: '0.75rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, mb: 1.5 }}>Status Timeline</Typography>
                       {[
                         { step: 'Submitted', desc: 'Order submitted and pending for approval', done: true },
-                        { step: 'Approved', desc: '', done: ['Approved', 'Dispatched', 'Delivered'].includes(selectedOrder.status) },
-                        { step: 'Dispatched', desc: '', done: ['Dispatched', 'Delivered'].includes(selectedOrder.status) },
-                        { step: 'Delivered', desc: '', done: selectedOrder.status === 'Delivered' },
-                      ].map((step, idx) => (
-                        <Box key={step.step} sx={{ display: 'flex', gap: 1.5, mb: 1.2 }}>
-                          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
-                            {step.done
-                              ? <CheckCircleOutlineIcon sx={{ fontSize: 18, color: '#16a34a' }} />
-                              : <RadioButtonUncheckedIcon sx={{ fontSize: 18, color: '#cbd5e1' }} />}
-                            {idx < 3 && <Box sx={{ width: 2, height: 20, bgcolor: step.done ? '#16a34a' : '#e2e8f0', mt: 0.3 }} />}
+                        { step: 'Approved', desc: '', done: ['Approved', 'Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status) },
+                        { step: 'Dispatched from Lab', desc: '', done: ['Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status) },
+                        { step: 'Dispatched from Company', desc: '', done: selectedOrder.status === 'Dispatched from Company' },
+                      ].map((step, idx) => {
+                        const isClickable = step.step === 'Dispatched from Lab' && selectedOrder.status === 'Dispatched from Lab';
+                        return (
+                          <Box
+                            key={step.step}
+                            onClick={isClickable ? () => setShowGroupsPopup(true) : undefined}
+                            sx={{
+                              display: 'flex', gap: 1.5, mb: 1.2,
+                              ...(isClickable ? { cursor: 'pointer', borderRadius: 1.5, p: 0.5, '&:hover': { bgcolor: '#f0f6ff' } } : {})
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+                              {step.done
+                                ? <CheckCircleOutlineIcon sx={{ fontSize: 18, color: '#16a34a' }} />
+                                : <RadioButtonUncheckedIcon sx={{ fontSize: 18, color: '#cbd5e1' }} />}
+                              {idx < 3 && <Box sx={{ width: 2, height: 20, bgcolor: step.done ? '#16a34a' : '#e2e8f0', mt: 0.3 }} />}
+                            </Box>
+                            <Box sx={{ pb: 0.5, flex: 1 }}>
+                              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: step.done ? '#1e293b' : '#94a3b8' }}>{step.step}</Typography>
+                                {isClickable && (
+                                  <Typography sx={{ fontSize: '0.68rem', fontWeight: 800, color: '#0d47a1' }}>
+                                    View Group Items ▸
+                                  </Typography>
+                                )}
+                              </Box>
+                              {step.desc && <Typography sx={{ fontSize: '0.67rem', color: '#94a3b8', fontWeight: 500, mt: 0.2 }}>{step.desc}</Typography>}
+                            </Box>
                           </Box>
-                          <Box sx={{ pb: 0.5 }}>
-                            <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: step.done ? '#1e293b' : '#94a3b8' }}>{step.step}</Typography>
-                            {step.desc && <Typography sx={{ fontSize: '0.67rem', color: '#94a3b8', fontWeight: 500, mt: 0.2 }}>{step.desc}</Typography>}
-                          </Box>
-                        </Box>
-                      ))}
+                        );
+                      })}
 
                       <Divider sx={{ my: 2 }} />
 
@@ -1856,42 +2369,60 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                 </Box>
 
                 {/* Action buttons — right side of heading */}
-                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Button
-                    variant="outlined"
-                    startIcon={<FileDownloadIcon />}
-                    onClick={() => handleExportOrdersExcel(filteredOrders)}
-                    sx={{
-                      borderColor: '#cbd5e1',
-                      color: '#475569',
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      borderRadius: 2.5,
-                      textTransform: 'none',
-                      px: 2,
-                      '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
-                    }}
-                  >
-                    Export
-                  </Button>
+                 <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                   <Button
+                     variant="outlined"
+                     startIcon={<FileDownloadIcon />}
+                     onClick={() => handleExportOrdersExcel(filteredOrders)}
+                     sx={{
+                       borderColor: '#cbd5e1',
+                       color: '#475569',
+                       fontSize: '0.8rem',
+                       fontWeight: 700,
+                       borderRadius: 2.5,
+                       textTransform: 'none',
+                       px: 2,
+                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                     }}
+                   >
+                     Export Excel
+                   </Button>
 
-                  <Button
-                    variant="outlined"
-                    startIcon={<RefreshIcon />}
-                    onClick={() => fetchOrders()}
-                    sx={{
-                      borderColor: '#cbd5e1',
-                      color: '#475569',
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      borderRadius: 2.5,
-                      textTransform: 'none',
-                      px: 2,
-                      '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
-                    }}
-                  >
-                    Refresh
-                  </Button>
+                   <Button
+                     variant="outlined"
+                     startIcon={<FileDownloadIcon />}
+                     onClick={() => handleExportOrdersPDF(filteredOrders)}
+                     sx={{
+                       borderColor: '#cbd5e1',
+                       color: '#475569',
+                       fontSize: '0.8rem',
+                       fontWeight: 700,
+                       borderRadius: 2.5,
+                       textTransform: 'none',
+                       px: 2,
+                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                     }}
+                   >
+                     Export PDF
+                   </Button>
+
+                   <Button
+                     variant="outlined"
+                     startIcon={<RefreshIcon />}
+                     onClick={() => fetchOrders()}
+                     sx={{
+                       borderColor: '#cbd5e1',
+                       color: '#475569',
+                       fontSize: '0.8rem',
+                       fontWeight: 700,
+                       borderRadius: 2.5,
+                       textTransform: 'none',
+                       px: 2,
+                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                     }}
+                   >
+                     Refresh
+                   </Button>
 
                   <Button
                     variant="contained"
@@ -1920,7 +2451,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                   { title: 'Total Orders',     value: ordersLoading ? '…' : orders.length.toLocaleString(),                                        sub: 'All Time',           color: '#2563eb', icon: <DescriptionIcon />,   bg: 'rgba(37, 99, 235, 0.08)' },
                   { title: 'Pending Approval', value: ordersLoading ? '…' : orders.filter(o => o.status === 'Pending').length.toLocaleString(),   sub: 'Awaiting Approval',  color: '#ea580c', icon: <AccessTimeIcon />,     bg: 'rgba(234, 88, 12, 0.08)' },
                   { title: 'Approved Orders',  value: ordersLoading ? '…' : orders.filter(o => o.status === 'Approved').length.toLocaleString(),  sub: 'This Month',         color: '#16a34a', icon: <TaskAltIcon />,        bg: 'rgba(22, 163, 74, 0.08)' },
-                  { title: 'Dispatched Orders',value: ordersLoading ? '…' : orders.filter(o => o.status === 'Dispatched').length.toLocaleString(),sub: 'This Month',         color: '#2563eb', icon: <LocalShippingIcon />,  bg: 'rgba(37, 99, 235, 0.08)' },
+                  { title: 'Dispatched from Lab Orders',value: ordersLoading ? '…' : orders.filter(o => o.status === 'Dispatched from Lab').length.toLocaleString(),sub: 'This Month',         color: '#2563eb', icon: <LocalShippingIcon />,  bg: 'rgba(37, 99, 235, 0.08)' },
                   { title: 'Cancelled Orders', value: ordersLoading ? '…' : orders.filter(o => o.status === 'Cancelled').length.toLocaleString(), sub: 'This Month',         color: '#dc2626', icon: <BlockIcon />,          bg: 'rgba(220, 38, 38, 0.08)' }
                 ].map(card => (
                   <Box key={card.title} sx={{ flex: { xs: '1 1 100%', sm: '1 1 45%', md: '1 1 0px' }, minWidth: '180px' }}>
@@ -1965,6 +2496,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                     p: 3,
                     borderBottom: '1px solid #e2e8f0',
                     display: 'flex',
+                    flexWrap: 'wrap',
                     flexDirection: { xs: 'column', lg: 'row' },
                     gap: 2.5,
                     alignItems: { xs: 'stretch', lg: 'center' }
@@ -2035,14 +2567,17 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                       <MenuItem value="">Select Status</MenuItem>
                       <MenuItem value="Pending">Pending</MenuItem>
                       <MenuItem value="Approved">Approved</MenuItem>
-                      <MenuItem value="Dispatched">Dispatched</MenuItem>
+                      <MenuItem value="Dispatched from Lab">Dispatched from Lab</MenuItem>
                       <MenuItem value="Cancelled">Cancelled</MenuItem>
                     </Select>
 
                     {/* MR Filter select */}
                     <Select
                       value={selectedMR}
-                      onChange={(e) => setSelectedMR(e.target.value)}
+                      onChange={(e) => {
+                        setSelectedMR(e.target.value);
+                        setSelectedParty('');
+                      }}
                       displayEmpty
                       size="small"
                       sx={{
@@ -2052,9 +2587,28 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                         textAlign: 'left'
                       }}
                     >
-                      <MenuItem value="">All MRs</MenuItem>
+                      <MenuItem value="">Select MRs</MenuItem>
                       {uniqueMRs.map(mr => (
                         <MenuItem key={mr} value={mr}>{mr}</MenuItem>
+                      ))}
+                    </Select>
+
+                    {/* Party Filter select */}
+                    <Select
+                      value={selectedParty}
+                      onChange={(e) => setSelectedParty(e.target.value)}
+                      displayEmpty
+                      size="small"
+                      sx={{
+                        borderRadius: 2.5,
+                        fontSize: '0.82rem',
+                        minWidth: '150px',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <MenuItem value="">Select Parties</MenuItem>
+                      {uniqueParties.map(party => (
+                        <MenuItem key={party} value={party}>{party}</MenuItem>
                       ))}
                     </Select>
 
@@ -2341,6 +2895,43 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           </Box>
         )}
       </Box>
+
+      <Dialog open={showGroupsPopup} onClose={() => setShowGroupsPopup(false)} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+        <DialogTitle sx={{ fontWeight: 900, fontSize: '1rem', color: '#1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
+          <span>Group Items — {selectedOrder ? formatOrderNoForDisplay(selectedOrder) : ''}</span>
+          <IconButton onClick={() => setShowGroupsPopup(false)} sx={{ color: '#94a3b8' }}>
+            <CloseIcon sx={{ fontSize: 20 }} />
+          </IconButton>
+        </DialogTitle>
+        <Divider />
+        <DialogContent sx={{ pt: 2 }}>
+          {selectedOrder && getGroupsList(selectedOrder).length > 0 ? (
+            <Box>
+              {getGroupsList(selectedOrder).map((group, idx) => (
+                <Box key={group.id || idx} sx={{ p: 1.5, bgcolor: idx % 2 === 0 ? '#f8fafc' : '#ffffff', borderRadius: 1.5, mb: 1, border: '1px solid #e2e8f0' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                    <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                    <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b' }}>{group.size || '--'}</Typography>
+                  </Box>
+                  <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                    <Typography sx={{ fontSize: '0.75rem', color: '#475569' }}>Qty: <b>{group.count ?? 0}</b></Typography>
+                    <Typography sx={{ fontSize: '0.75rem', color: '#475569' }}>Remarks: <b>{group.remarks || '--'}</b></Typography>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <Typography sx={{ fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
+              No group items found for this order.
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setShowGroupsPopup(false)} variant="contained" sx={{ bgcolor: '#0d47a1', '&:hover': { bgcolor: '#0a3577' }, fontWeight: 700, textTransform: 'none' }}>
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
 
     </Box>
     </LocalizationProvider>

@@ -75,26 +75,32 @@ const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, format
   const doesPartyBelongToMr = (party, mrName, mrCode) => {
     if (!mrName && !mrCode) return true;
     
-    const partyMr = (party.mrName || '').toLowerCase();
     const searchName = (mrName || '').toLowerCase();
     const searchCode = (mrCode || '').toLowerCase();
-    
     const cleanSearchName = searchName.replace(/^mr\s+/i, '').trim();
+    
+    // 1. Authoritative match on the party's mrCode column
+    const partyCode = (party.mrCode || '').toLowerCase();
+    if (searchCode && partyCode) {
+      return partyCode === searchCode || partyCode.includes(searchCode) || searchCode.includes(partyCode);
+    }
+    
+    // 2. Fallback for parties without mrCode: match against mrName text
+    const partyMr = (party.mrName || '').toLowerCase();
     const cleanPartyMr = partyMr.replace(/^mr\s+/i, '').trim();
     
     if (searchCode && cleanPartyMr.includes(searchCode)) return true;
     if (cleanSearchName && cleanPartyMr.includes(cleanSearchName)) return true;
     
-    const bracketMatch = partyMr.match(/\(([^)]+)\)/);
-    if (bracketMatch) {
-      const extractedCode = bracketMatch[1].trim().toLowerCase();
-      if (searchCode && (extractedCode.includes(searchCode) || searchCode.includes(extractedCode))) return true;
-      if (cleanSearchName && (extractedCode.includes(cleanSearchName) || cleanSearchName.includes(extractedCode))) return true;
+    // 3. Last resort: extract the MR code token "(MR###)" from mrName and compare
+    const codeMatch = partyMr.match(/\(([^)]*mr\d+)\)/);
+    if (codeMatch) {
+      const extractedCode = codeMatch[1].trim().toLowerCase();
+      if (searchCode && (extractedCode === searchCode || extractedCode.includes(searchCode) || searchCode.includes(extractedCode))) return true;
+      if (cleanSearchName && cleanSearchName.includes(extractedCode)) return true;
     }
     
-    if (cleanSearchName && cleanPartyMr.startsWith(cleanSearchName)) return true;
-    
-    return false;
+    return !!(cleanSearchName && cleanPartyMr.startsWith(cleanSearchName));
   };
 
   const ITEMS_PER_PAGE = 10;
@@ -758,7 +764,13 @@ const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, format
             <Box>
               <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 700 }}>Contact Details</Typography>
               <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b', mt: 0.3 }}>Phone: {selectedParty?.phone}</Typography>
+              {selectedParty?.phone2 && selectedParty?.phone2 !== '--' && (
+                <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>Phone 2: {selectedParty?.phone2}</Typography>
+              )}
               <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>Email: {selectedParty?.email}</Typography>
+              {selectedParty?.email2 && selectedParty?.email2 !== '--' && (
+                <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>Email 2: {selectedParty?.email2}</Typography>
+              )}
             </Box>
 
             <Box>

@@ -118,7 +118,7 @@ const INDIA_STATES = {
 
 const Reports = ({ activeSubmenu, onTabChange }) => {
   const [activeTab, setActiveTab] = useState('mr_performance');
-  const [selectedMr, setSelectedMr] = useState('MR RAHUL KUMAR (MR1258)');
+  const [selectedMr, setSelectedMr] = useState('');
   const [fromDate, setFromDate] = useState('2026-05-01');
   const [toDate, setToDate] = useState('2026-05-20');
   const [mrSubTab, setMrSubTab] = useState('submitted');
@@ -133,7 +133,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const [loading, setLoading] = useState(true);
 
   // Filters Applied states
-  const [appliedMr, setAppliedMr] = useState('MR RAHUL KUMAR (MR1258)');
+  const [appliedMr, setAppliedMr] = useState('');
   const [appliedFromDate, setAppliedFromDate] = useState('2026-05-01');
   const [appliedToDate, setAppliedToDate] = useState('2026-05-20');
 
@@ -185,12 +185,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         if (partiesRes.ok) setParties(await partiesRes.json());
         if (challansRes.ok) setChallans(await challansRes.json());
 
-        // Select first MR by default
-        if (fetchedMrs.length > 0) {
-          const firstMrVal = `${fetchedMrs[0].user?.name || fetchedMrs[0].name || ''} (${fetchedMrs[0].code})`;
-          setSelectedMr(firstMrVal);
-          setAppliedMr(firstMrVal);
-        }
+        // Leave MR filter at "All MRs" by default
       } catch (err) {
         console.error('Error fetching dashboard reports data:', err);
       } finally {
@@ -238,14 +233,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   };
 
   const handleResetFilters = () => {
-    if (mrs.length > 0) {
-      const firstMrVal = `${mrs[0].user?.name || mrs[0].name || ''} (${mrs[0].code})`;
-      setSelectedMr(firstMrVal);
-      setAppliedMr(firstMrVal);
-    } else {
-      setSelectedMr('MR RAHUL KUMAR (MR1258)');
-      setAppliedMr('MR RAHUL KUMAR (MR1258)');
-    }
+    setSelectedMr('');
+    setAppliedMr('');
     // Dynamic fallback logic
     if (orders.length > 0) {
       let minDate = null;
@@ -364,76 +353,77 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
     let totalAllAmount = 0;
 
     const parseJSON = (val) => {
+      let arr = [];
       if (!val) return [];
-      if (Array.isArray(val)) return val;
-      try {
-        return JSON.parse(val);
-      } catch {
-        return [];
-      }
+      if (Array.isArray(val)) { arr = val; }
+      else { try { arr = JSON.parse(val); } catch { arr = []; } }
+      const categoryOrder = { 'bio': 1, 'dilution': 2, 'mt': 3, 'mother tincture': 3, 'patent': 4 };
+      return [...arr].sort((a, b) => {
+        const catA = (a.category || '').toLowerCase().trim();
+        const catB = (b.category || '').toLowerCase().trim();
+        const orderA = categoryOrder[catA] || 99;
+        const orderB = categoryOrder[catB] || 99;
+        if (orderA !== orderB) return orderA - orderB;
+        return (a.item || a.name || '').toLowerCase().localeCompare((b.item || b.name || '').toLowerCase());
+      });
     };
 
     dataToExport.forEach((o, idx) => {
       const itemsList = parseJSON(o.items);
       const groupsList = parseJSON(o.groups);
       const isPending = String(o.status || '').toLowerCase() === 'pending';
-
       const totalOrderItems = itemsList.length;
-      
       let totalOrderQty = 0;
       if (!isPending && groupsList.length > 0) {
         totalOrderQty = groupsList.reduce((s, g) => s + (parseInt(g.count) || 0), 0);
       } else {
         totalOrderQty = itemsList.reduce((s, i) => s + (parseInt(i.qty || i.quantity) || 0), 0);
       }
-
       const amt = calculateOrderAmount(o);
-      
       totalAllItems += totalOrderItems;
       totalAllQty += totalOrderQty;
       totalAllAmount += amt;
-
       const cleanId = getCleanOrderNo(o.orderNo, o.id);
 
       rowsHtml += `
-        <tr>
-          <td style="text-align: center;">${idx + 1}</td>
-          <td style="font-weight: bold; color: #0d47a1;">${cleanId}</td>
-          <td>${o.date} ${o.time || ''}</td>
-          <td style="font-weight: bold; color: #1e293b;">${o.partyName || ''}</td>
-          <td style="font-weight: bold; text-transform: uppercase;">${o.status || 'Pending'}</td>
-          <td style="text-align: right; font-weight: bold; color: #d32f2f;">₹ ${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-          <td>${o.mrName || '--'}</td>
-        </tr>
+        <tbody style="page-break-inside: avoid;">
+          <tr>
+            <td style="text-align: center; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${idx + 1}</td>
+            <td style="font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${cleanId}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.date} ${o.time || ''}</td>
+            <td style="font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.partyName || ''}</td>
+            <td style="font-weight: bold; text-transform: uppercase; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.status || 'Pending'}</td>
+            <td style="text-align: right; font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">&#8377; ${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.mrName || '--'}</td>
+          </tr>
+          <tr>
+            <td colspan="7" style="border: 1px solid #cbd5e1; padding: 10px 15px 14px 40px; background-color: #fcfcfc;">
       `;
 
-      let detailsHtml = '';
-
-      // Items Sub-table
       if (itemsList.length > 0) {
-        detailsHtml += `
+        rowsHtml += `
           <div style="margin-bottom: 8px;">
-            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px; text-align: left;">Items List:</div>
+            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Items List:</div>
             <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
               <thead>
                 <tr style="background-color: #f8fafc; border-bottom: 1px solid #cbd5e1;">
-                  <th style="padding: 4px; font-weight: bold; width: 30px;">Sl.</th>
-                  <th style="padding: 4px; font-weight: bold;">Category</th>
-                  <th style="padding: 4px; font-weight: bold;">Item Name</th>
-                  <th style="padding: 4px; font-weight: bold;">Packing</th>
-                  <th style="padding: 4px; text-align: center; font-weight: bold; width: 60px;">Qty</th>
-                  <th style="padding: 4px; font-weight: bold;">Remarks</th>
+                  <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Category</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Item Name</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing</th>
+                  <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
                 </tr>
               </thead>
               <tbody>
                 ${itemsList.map((item, iIdx) => `
-                  <tr style="border-bottom: 1px dashed #e2e8f0;">
-                    <td style="padding: 4px;">${iIdx + 1}</td>
-                    <td style="padding: 4px; font-weight: 600; color: #475569;">${item.category || '--'}</td>
-                    <td style="padding: 4px; font-weight: bold; color: #0d47a1;">${item.item || item.name || '--'}</td>
-                    <td style="padding: 4px;">${item.packingSize || item.packing || '--'}</td>
-                    <td style="padding: 4px; text-align: center; font-weight: bold; color: #d32f2f;">${item.qty || item.quantity || 0}</td>
-                    <td style="padding: 4px; color: #64748b;">${item.remarks || '--'}</td>
+                  <tr>
+                    <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${iIdx + 1}</td>
+                    <td style="padding: 4px 6px; font-weight: 600; color: #475569; border: 1px solid #e2e8f0;">${item.category || '--'}</td>
+                    <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${item.item || item.name || '--'}</td>
+                    <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || item.packing || '--'}</td>
+                    <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || item.quantity || 0}</td>
+                    <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${item.remarks || '--'}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -442,31 +432,30 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         `;
       }
 
-      // Groups Sub-table (only if not pending)
       if (!isPending && groupsList.length > 0) {
-        detailsHtml += `
+        rowsHtml += `
           <div>
-            <div style="font-size: 8pt; font-weight: 800; color: #16a34a; text-transform: uppercase; margin: 6px 0 4px 0; text-align: left;">Group Packaging:</div>
+            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin: 6px 0 4px 0;">Group Packaging:</div>
             <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
               <thead>
-                <tr style="background-color: #f0fdf4; border-bottom: 1px solid #bbf7d0;">
-                  <th style="padding: 4px; font-weight: bold; width: 30px; color: #15803d;">Sl.</th>
-                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Group Name</th>
-                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Packing Size</th>
-                  <th style="padding: 4px; text-align: center; font-weight: bold; width: 60px; color: #15803d;">Qty</th>
-                  <th style="padding: 4px; font-weight: bold; color: #15803d;">Remarks</th>
+                <tr style="background-color: #f8fafc; border-bottom: 1px solid #cbd5e1;">
+                  <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Group Name</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing Size</th>
+                  <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
                 </tr>
               </thead>
               <tbody>
                 ${groupsList.map((grp, gIdx) => {
-                  const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : grp.name;
+                  const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : (grp.name || '--');
                   return `
-                    <tr style="border-bottom: 1px dashed #bbf7d0;">
-                      <td style="padding: 4px; color: #15803d;">${gIdx + 1}</td>
-                      <td style="padding: 4px; font-weight: 700; color: #15803d;">${gName}</td>
-                      <td style="padding: 4px; font-weight: bold; color: #0d47a1;">${grp.size || '--'}</td>
-                      <td style="padding: 4px; text-align: center; font-weight: bold; color: #d32f2f;">${grp.count || 0}</td>
-                      <td style="padding: 4px; color: #64748b;">${grp.remarks || '--'}</td>
+                    <tr>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${gIdx + 1}</td>
+                      <td style="padding: 4px 6px; font-weight: 700; border: 1px solid #e2e8f0;">${gName}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${grp.size || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${grp.count || 0}</td>
+                      <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${grp.remarks || '--'}</td>
                     </tr>
                   `;
                 }).join('')}
@@ -476,16 +465,14 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         `;
       }
 
-      if (detailsHtml) {
-        rowsHtml += `
-          <tr>
-            <td colspan="7" style="padding: 10px 15px 15px 45px; background-color: #fcfcfc;">
-              ${detailsHtml}
+      rowsHtml += `
             </td>
           </tr>
-        `;
-      }
+        </tbody>
+      `;
     });
+
+    const reportTitle = isMgmt ? 'Management Dashboard Summary Report' : 'Sales Representative Performance Report';
 
     const iframe = document.createElement('iframe');
     iframe.style.position = 'absolute';
@@ -501,104 +488,74 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
       <head>
         <title>Sales Report - ${appliedFromDate} to ${appliedToDate}</title>
         <style>
-          body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 0; padding: 25px; color: #1e293b; }
-          .logo-area { display: flex; align-items: flex-start; gap: 15px; margin-bottom: 25px; }
-          .company-title { font-size: 13.5px; font-weight: bold; color: #000000; margin: 0; text-family: 'Segoe UI', sans-serif; text-align: left; }
-          .company-subtitle { font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.3; font-family: 'Segoe UI', sans-serif; text-align: left; }
-          .doc-title { font-size: 13pt; font-weight: 800; text-align: center; margin-top: 15px; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px; }
-          
-          .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 25px; }
-          .meta-table td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9.5pt; vertical-align: middle; }
-          .meta-label { font-weight: 700; color: #475569; width: 18%; background-color: #f8fafc; text-transform: uppercase; font-size: 8pt; letter-spacing: 0.3px; }
-          .meta-val { color: #0f172a; font-weight: 600; }
-          
-          .section-title { font-size: 10pt; font-weight: 800; color: #0d47a1; text-transform: uppercase; letter-spacing: 0.5px; margin: 25px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px; }
-          
-          .data-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-          .data-table th { background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: left; letter-spacing: 0.3px; }
-          .data-table td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; color: #1e293b; }
-          
-          .summary-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-          .summary-table td { border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc; }
-          
-          .footer-signs { width: 100%; margin-top: 65px; border: none; }
-          .sign-cell { width: 50%; text-align: center; font-size: 9.5pt; font-weight: bold; color: #475569; }
-          .sign-line { width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 auto 8px auto; }
-          
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+          body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 0; padding: 20px; color: #1e293b; }
+          table { border-collapse: collapse; }
           @media print {
             body { padding: 5px; }
-            .meta-table td, .data-table th, .data-table td, .summary-table td { border-color: #000 !important; }
-            .company-title { color: #000 !important; }
-            .section-title { color: #000 !important; border-bottom-color: #000 !important; }
             @page { size: A4; margin: 12mm 10mm; }
           }
         </style>
       </head>
       <body>
-        <div class="logo-area">
-          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="DR. S.C. DEB Logo" style="height: 48px; width: auto;" />
+        <div style="display: flex; align-items: flex-start; gap: 15px; margin-bottom: 20px;">
+          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="Logo" style="height: 48px; width: auto;" />
           <div>
-            <div class="company-title">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
-            <div class="company-subtitle">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+            <div style="font-size: 13.5px; font-weight: bold; color: #000000; margin: 0;">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+            <div style="font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.4;">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
           </div>
         </div>
-        
-        <div class="doc-title">${isMgmt ? 'Management Dashboard Summary Report' : 'Sales Representative Performance Report'}</div>
-        
-        <table class="meta-table">
+
+        <div style="font-size: 13pt; font-weight: 800; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px;">${reportTitle}</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
           <tr>
-            <td class="meta-label">Report Period</td>
-            <td class="meta-val">${appliedFromDate} to ${appliedToDate}</td>
-            <td class="meta-label">Report Type</td>
-            <td class="meta-val">${isMgmt ? 'Management Summary' : 'MR Performance'}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 18%;">Report Period</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${appliedFromDate} to ${appliedToDate}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 18%;">Report Type</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${isMgmt ? 'Management Summary' : 'MR Performance'}</td>
           </tr>
           <tr>
-            <td class="meta-label">Representative</td>
-            <td class="meta-val" colspan="3" style="font-weight: bold; color: #0d47a1;">${isMgmt ? 'All Medical Representatives' : appliedMr}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase;">Representative</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: bold; color: #1e293b;" colspan="3">${isMgmt ? 'All Medical Representatives' : (appliedMr || 'All Medical Representatives')}</td>
           </tr>
           <tr>
-            <td class="meta-label">Generated On</td>
-            <td class="meta-val" colspan="3">${new Date().toLocaleString('en-GB')}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase;">Generated On</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;" colspan="3">${new Date().toLocaleString('en-GB')}</td>
           </tr>
         </table>
 
-        <!-- Orders Table -->
-        <div class="section-title">Sales Orders Summary</div>
-        <table class="data-table">
+        <div style="font-size: 10pt; font-weight: 800; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px;">Sales Orders Summary</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
           <thead>
             <tr>
-              <th style="width: 40px; text-align: center;">Sl.</th>
-              <th>Order ID</th>
-              <th>Order Date</th>
-              <th>Party Name</th>
-              <th>Status</th>
-              <th style="width: 100px; text-align: right;">Amount</th>
-              <th>Sales Representative</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: center; width: 40px;">Sl.</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Order ID</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Order Date</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Party Name</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Status</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: right; width: 100px;">Amount</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Sales Representative</th>
             </tr>
           </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
+          ${rowsHtml}
         </table>
- 
-        <table class="summary-table">
+
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
           <tr>
-            <td>Total Orders: <span style="color: #0d47a1;">${dataToExport.length}</span></td>
-            <td>Total Unique Items: <span style="color: #0d47a1;">${totalAllItems}</span></td>
-            <td>Total Quantity: <span style="color: #0d47a1;">${totalAllQty} Box</span></td>
-            <td style="text-align: right;">Grand Total Amount: <span style="color: #d32f2f;">₹ ${totalAllAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Orders: ${dataToExport.length}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Items: ${totalAllItems}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Qty: ${totalAllQty}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc; text-align: right;">Grand Total: &#8377; ${totalAllAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
           </tr>
         </table>
 
-        <table class="footer-signs">
+        <table style="width: 100%; margin-top: 60px; border: none;">
           <tr>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Prepared By
-            </td>
-            <td class="sign-cell">
-              <div class="sign-line"></div>
-              Manager Approval Signatory
+            <td style="text-align: right; padding-right: 40px; font-size: 9.5pt; font-weight: bold; color: #475569;">
+              <div style="width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 0 8px auto;"></div>
+              Signature &amp; Stamp
             </td>
           </tr>
         </table>
@@ -612,6 +569,232 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
       iframe.contentWindow.print();
       document.body.removeChild(iframe);
     }, 500);
+  };
+
+
+  const handleDownloadPDF = () => {
+    const isMgmt = activeTab === 'mgmt_dashboard';
+    const dataToExport = isMgmt ? mgmtFilteredOrders : subTabOrders;
+
+    if (!dataToExport || dataToExport.length === 0) {
+      alert('No data available to export.');
+      return;
+    }
+
+    let rowsHtml = '';
+    let totalAllQty = 0;
+    let totalAllItems = 0;
+    let totalAllAmount = 0;
+
+    const parseJSON = (val) => {
+      let arr = [];
+      if (!val) return [];
+      if (Array.isArray(val)) { arr = val; }
+      else { try { arr = JSON.parse(val); } catch { arr = []; } }
+      const categoryOrder = { 'bio': 1, 'dilution': 2, 'mt': 3, 'mother tincture': 3, 'patent': 4 };
+      return [...arr].sort((a, b) => {
+        const catA = (a.category || '').toLowerCase().trim();
+        const catB = (b.category || '').toLowerCase().trim();
+        const orderA = categoryOrder[catA] || 99;
+        const orderB = categoryOrder[catB] || 99;
+        if (orderA !== orderB) return orderA - orderB;
+        return (a.item || a.name || '').toLowerCase().localeCompare((b.item || b.name || '').toLowerCase());
+      });
+    };
+
+    dataToExport.forEach((o, idx) => {
+      const itemsList = parseJSON(o.items);
+      const groupsList = parseJSON(o.groups);
+      const isPending = String(o.status || '').toLowerCase() === 'pending';
+      const totalOrderItems = itemsList.length;
+      let totalOrderQty = 0;
+      if (!isPending && groupsList.length > 0) {
+        totalOrderQty = groupsList.reduce((s, g) => s + (parseInt(g.count) || 0), 0);
+      } else {
+        totalOrderQty = itemsList.reduce((s, i) => s + (parseInt(i.qty || i.quantity) || 0), 0);
+      }
+      const amt = calculateOrderAmount(o);
+      totalAllItems += totalOrderItems;
+      totalAllQty += totalOrderQty;
+      totalAllAmount += amt;
+      const cleanId = getCleanOrderNo(o.orderNo, o.id);
+
+      rowsHtml += `
+        <tbody style="page-break-inside: avoid;">
+          <tr>
+            <td style="text-align: center; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${idx + 1}</td>
+            <td style="font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${cleanId}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.date} ${o.time || ''}</td>
+            <td style="font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.partyName || ''}</td>
+            <td style="font-weight: bold; text-transform: uppercase; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.status || 'Pending'}</td>
+            <td style="text-align: right; font-weight: bold; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">&#8377; ${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt;">${o.mrName || '--'}</td>
+          </tr>
+          <tr>
+            <td colspan="7" style="border: 1px solid #cbd5e1; padding: 10px 15px 14px 40px; background-color: #fcfcfc;">
+      `;
+
+      if (itemsList.length > 0) {
+        rowsHtml += `
+          <div style="margin-bottom: 8px;">
+            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Items List:</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 1px solid #cbd5e1;">
+                  <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Category</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Item Name</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing</th>
+                  <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsList.map((item, iIdx) => `
+                  <tr>
+                    <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${iIdx + 1}</td>
+                    <td style="padding: 4px 6px; font-weight: 600; color: #475569; border: 1px solid #e2e8f0;">${item.category || '--'}</td>
+                    <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${item.item || item.name || '--'}</td>
+                    <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${item.packingSize || item.packing || '--'}</td>
+                    <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${item.qty || item.quantity || 0}</td>
+                    <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${item.remarks || '--'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      if (!isPending && groupsList.length > 0) {
+        rowsHtml += `
+          <div>
+            <div style="font-size: 8pt; font-weight: 800; color: #475569; text-transform: uppercase; margin: 6px 0 4px 0;">Group Packaging:</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 8pt; text-align: left;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 1px solid #cbd5e1;">
+                  <th style="padding: 4px 6px; font-weight: bold; width: 30px; border: 1px solid #cbd5e1;">Sl.</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Group Name</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Packing Size</th>
+                  <th style="padding: 4px 6px; font-weight: bold; text-align: center; width: 50px; border: 1px solid #cbd5e1;">Qty</th>
+                  <th style="padding: 4px 6px; font-weight: bold; border: 1px solid #cbd5e1;">Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${groupsList.map((grp, gIdx) => {
+                  const gName = grp.name === 'D' ? 'D - DILUTION' : grp.name === 'M' ? 'M - MOTHER TINCTURE' : grp.name === 'B' ? 'B - BIOCHEMIC' : grp.name === 'DD' ? 'DD - 3 DILUTION' : (grp.name || '--');
+                  return `
+                    <tr>
+                      <td style="padding: 4px 6px; border: 1px solid #e2e8f0;">${gIdx + 1}</td>
+                      <td style="padding: 4px 6px; font-weight: 700; border: 1px solid #e2e8f0;">${gName}</td>
+                      <td style="padding: 4px 6px; font-weight: bold; border: 1px solid #e2e8f0;">${grp.size || '--'}</td>
+                      <td style="padding: 4px 6px; text-align: center; font-weight: bold; border: 1px solid #e2e8f0;">${grp.count || 0}</td>
+                      <td style="padding: 4px 6px; color: #64748b; border: 1px solid #e2e8f0;">${grp.remarks || '--'}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      rowsHtml += `
+            </td>
+          </tr>
+        </tbody>
+      `;
+    });
+
+    const reportTitle = isMgmt ? 'Management Dashboard Summary Report' : 'Sales Representative Performance Report';
+    const filename = `Sales_Report_${appliedFromDate}_to_${appliedToDate}.pdf`;
+
+    const element = document.createElement('div');
+    element.innerHTML = `
+      <div style="width: 720px; font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: #1e293b; padding: 10px; box-sizing: border-box;">
+        <div style="display: flex; align-items: flex-start; gap: 15px; margin-bottom: 20px;">
+          <img src="${window.location.origin}/src/assets/dr.scdebs-logo.png" alt="Logo" style="height: 48px; width: auto;" />
+          <div>
+            <div style="font-size: 13.5px; font-weight: bold; color: #000000; margin: 0;">Dr S C Deb Homoeo Research Laboratory Pvt. Ltd.</div>
+            <div style="font-size: 9.5px; color: #444444; margin: 0; font-weight: 500; line-height: 1.4;">59, Old Jessore Road, Ganga Nagar, Kolkata, West Bengal - 700132.</div>
+          </div>
+        </div>
+
+        <div style="font-size: 13pt; font-weight: 800; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; color: #1e293b; border-bottom: 2px solid #0f172a; padding-bottom: 5px;">${reportTitle}</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 18%;">Report Period</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${appliedFromDate} to ${appliedToDate}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase; width: 18%;">Report Type</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;">${isMgmt ? 'Management Summary' : 'MR Performance'}</td>
+          </tr>
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase;">Representative</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: bold; color: #1e293b;" colspan="3">${isMgmt ? 'All Medical Representatives' : (appliedMr || 'All Medical Representatives')}</td>
+          </tr>
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8pt; font-weight: 700; color: #475569; background-color: #f8fafc; text-transform: uppercase;">Generated On</td>
+            <td style="border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 9pt; font-weight: 600;" colspan="3">${new Date().toLocaleString('en-GB')}</td>
+          </tr>
+        </table>
+
+        <div style="font-size: 10pt; font-weight: 800; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 8px 0; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 3px;">Sales Orders Summary</div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          <thead>
+            <tr>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: center; width: 40px;">Sl.</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Order ID</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Order Date</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Party Name</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Status</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569; text-align: right; width: 100px;">Amount</th>
+              <th style="background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 8.5pt; font-weight: 800; text-transform: uppercase; color: #475569;">Sales Representative</th>
+            </tr>
+          </thead>
+          ${rowsHtml}
+        </table>
+
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+          <tr>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Orders: ${dataToExport.length}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Items: ${totalAllItems}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc;">Total Qty: ${totalAllQty}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 10pt; font-weight: bold; background-color: #f8fafc; text-align: right;">Grand Total: &#8377; ${totalAllAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+          </tr>
+        </table>
+
+        <table style="width: 100%; margin-top: 60px; border: none;">
+          <tr>
+            <td style="text-align: right; padding-right: 40px; font-size: 9.5pt; font-weight: bold; color: #475569;">
+              <div style="width: 170px; border-bottom: 1.5px solid #94a3b8; margin: 0 0 8px auto;"></div>
+              Signature &amp; Stamp
+            </td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    const runPdfExport = () => {
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+      window.html2pdf().set(opt).from(element).save();
+    };
+
+    if (window.html2pdf) {
+      runPdfExport();
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = runPdfExport;
+      document.body.appendChild(script);
+    }
   };
 
   const handleExportExcel = () => {
@@ -628,13 +811,28 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
     let totalAllItems = 0;
 
     const parseJSON = (val) => {
+      let arr = [];
       if (!val) return [];
-      if (Array.isArray(val)) return val;
-      try {
-        return JSON.parse(val);
-      } catch {
-        return [];
+      if (Array.isArray(val)) {
+        arr = val;
+      } else {
+        try {
+          arr = JSON.parse(val);
+        } catch {
+          arr = [];
+        }
       }
+      const categoryOrder = { 'bio': 1, 'dilution': 2, 'mt': 3, 'mother tincture': 3, 'patent': 4 };
+      return [...arr].sort((a, b) => {
+        const catA = (a.category || '').toLowerCase().trim();
+        const catB = (b.category || '').toLowerCase().trim();
+        const orderA = categoryOrder[catA] || 99;
+        const orderB = categoryOrder[catB] || 99;
+        if (orderA !== orderB) return orderA - orderB;
+        const nameA = (a.item || a.name || a.itemName || '').toLowerCase();
+        const nameB = (b.item || b.name || b.itemName || '').toLowerCase();
+        return nameA.localeCompare(nameB);
+      });
     };
 
     dataToExport.forEach((o) => {
@@ -698,8 +896,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Item Name</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Packing Size</th>
           <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Remarks</th>
+          <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
         </tr>
       `;
 
@@ -712,8 +909,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0f172a; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.item || item.name || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 600; font-family: 'Segoe UI', Arial, sans-serif;">${item.packingSize || item.packing || "--"}</td>
             <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${item.qty || item.quantity || 0}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">${item.unit || ""}</td>
-            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${item.remarks || "--"}</td>
+            <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${item.remarks || "--"}</td>
           </tr>
         `;
       });
@@ -726,8 +922,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Group Name</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">Packing Size</th>
             <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif; text-align: center;">Qty</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;">Unit</th>
-            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">Remarks</th>
+            <th style="border: 1px solid #475569; padding: 6px; color: #ffffff; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">Remarks</th>
           </tr>
         `;
 
@@ -739,8 +934,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 700; color: #475569; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${gName}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; font-weight: 800; color: #0d47a1; font-family: 'Segoe UI', Arial, sans-serif;" colspan="2">${grp.size || "--"}</td>
               <td style="border: 1px solid #e2e8f0; padding: 5px; text-align: center; font-weight: bold; color: #d32f2f; font-family: 'Segoe UI', Arial, sans-serif;">${grp.count || 0}</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; font-family: 'Segoe UI', Arial, sans-serif;">--</td>
-              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="3">${grp.remarks || "--"}</td>
+              <td style="border: 1px solid #e2e8f0; padding: 5px; color: #64748b; font-family: 'Segoe UI', Arial, sans-serif;" colspan="4">${grp.remarks || "--"}</td>
             </tr>
           `;
         });
@@ -816,7 +1010,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    const prefix = isMgmt ? 'Management_Report' : `MR_Report_${appliedMr.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const prefix = isMgmt ? 'Management_Report' : `MR_Report_${(appliedMr || 'All_MRs').replace(/[^a-zA-Z0-9]/g, '_')}`;
     const filename = `${prefix}_${appliedFromDate}_to_${appliedToDate}.xls`;
     link.setAttribute("download", filename);
     document.body.appendChild(link);
@@ -896,15 +1090,15 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const submittedCount = filteredOrders.length;
   const pendingCount = filteredOrders.filter(o => o.status === 'Pending').length;
   const approvedCount = filteredOrders.filter(o => o.status === 'Approved').length;
-  const dispatchedCount = filteredOrders.filter(o => o.status === 'Dispatched').length;
-  const deliveredCount = filteredOrders.filter(o => o.status === 'Delivered').length;
+  const dispatchedCount = filteredOrders.filter(o => o.status === 'Dispatched from Lab').length;
+  const deliveredCount = filteredOrders.filter(o => o.status === 'Dispatched from Company').length;
   const cancelledCount = filteredOrders.filter(o => o.status === 'Cancelled').length;
 
   const prevSubmitted = prevPeriodOrders.length;
   const prevPending = prevPeriodOrders.filter(o => o.status === 'Pending').length;
   const prevApproved = prevPeriodOrders.filter(o => o.status === 'Approved').length;
-  const prevDispatched = prevPeriodOrders.filter(o => o.status === 'Dispatched').length;
-  const prevDelivered = prevPeriodOrders.filter(o => o.status === 'Delivered').length;
+  const prevDispatched = prevPeriodOrders.filter(o => o.status === 'Dispatched from Lab').length;
+  const prevDelivered = prevPeriodOrders.filter(o => o.status === 'Dispatched from Company').length;
   const prevCancelled = prevPeriodOrders.filter(o => o.status === 'Cancelled').length;
 
   const trendSubmitted = getTrendPercentage(submittedCount, prevSubmitted);
@@ -942,8 +1136,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         dayMap[dateLabel].submitted += 1;
         if (order.status === 'Pending') dayMap[dateLabel].pending += 1;
         else if (order.status === 'Approved') dayMap[dateLabel].approved += 1;
-        else if (order.status === 'Dispatched') dayMap[dateLabel].dispatched += 1;
-        else if (order.status === 'Delivered') dayMap[dateLabel].delivered += 1;
+        else if (order.status === 'Dispatched from Lab') dayMap[dateLabel].dispatched += 1;
+        else if (order.status === 'Dispatched from Company') dayMap[dateLabel].delivered += 1;
         else if (order.status === 'Cancelled') dayMap[dateLabel].cancelled += 1;
       }
     });
@@ -957,8 +1151,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const statusPieData = [
     { name: 'Pending', val: pendingCount, color: '#ea580c' },
     { name: 'Approved', val: approvedCount, color: '#16a34a' },
-    { name: 'Dispatched', val: dispatchedCount, color: '#0d47a1' },
-    { name: 'Delivered', val: deliveredCount, color: '#8b5cf6' },
+    { name: 'Dispatched from Lab', val: dispatchedCount, color: '#0d47a1' },
+    { name: 'Dispatched from Company', val: deliveredCount, color: '#8b5cf6' },
     { name: 'Cancelled', val: cancelledCount, color: '#dc2626' }
   ].filter(item => item.val > 0);
 
@@ -986,13 +1180,13 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
       case 'approved':
         return filteredOrders.filter(o => o.status === 'Approved');
       case 'dispatched':
-        return filteredOrders.filter(o => o.status === 'Dispatched');
+        return filteredOrders.filter(o => o.status === 'Dispatched from Lab');
       case 'cancelled':
         return filteredOrders.filter(o => o.status === 'Cancelled');
       case 'pending':
         return filteredOrders.filter(o => o.status === 'Pending');
       case 'delivery':
-        return filteredOrders.filter(o => o.status === 'Delivered');
+        return filteredOrders.filter(o => o.status === 'Dispatched from Company');
       case 'submitted':
       default:
         return filteredOrders;
@@ -1002,10 +1196,10 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const getSubTabTitle = () => {
     switch (mrSubTab) {
       case 'approved': return 'Orders Approved (Details)';
-      case 'dispatched': return 'Dispatched Orders (Details)';
+      case 'dispatched': return 'Dispatched from Lab Orders (Details)';
       case 'cancelled': return 'Cancelled Orders (Details)';
       case 'pending': return 'Pending Orders (Details)';
-      case 'delivery': return 'Delivered Orders (Details)';
+      case 'delivery': return 'Dispatched from Company Orders (Details)';
       case 'submitted':
       default:
         return 'Orders Submitted (Details)';
@@ -1020,9 +1214,9 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         return { color: '#ea580c', bg: 'rgba(234,88,12,0.08)' };
       case 'Approved':
         return { color: '#16a34a', bg: 'rgba(22,163,74,0.08)' };
-      case 'Dispatched':
+      case 'Dispatched from Lab':
         return { color: '#0284c7', bg: 'rgba(2,132,199,0.08)' };
-      case 'Delivered':
+      case 'Dispatched from Company':
         return { color: '#8b5cf6', bg: 'rgba(139,92,246,0.08)' };
       case 'Cancelled':
       default:
@@ -1117,10 +1311,10 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
 
   const mgmtTotalOrders = mgmtFilteredOrders.length;
   const mgmtPendingOrders = mgmtFilteredOrders.filter(o => o.status === 'Pending').length;
-  const mgmtDeliveredOrders = mgmtFilteredOrders.filter(o => o.status === 'Delivered').length;
+  const mgmtDeliveredOrders = mgmtFilteredOrders.filter(o => o.status === 'Dispatched from Company').length;
   const mgmtCancelledOrders = mgmtFilteredOrders.filter(o => o.status === 'Cancelled').length;
   const mgmtApprovedOrders = mgmtFilteredOrders.filter(o => o.status === 'Approved').length;
-  const mgmtDispatchedOrders = mgmtFilteredOrders.filter(o => o.status === 'Dispatched').length;
+  const mgmtDispatchedOrders = mgmtFilteredOrders.filter(o => o.status === 'Dispatched from Lab').length;
 
   // Management prev period
   const getMgmtPrevPeriodOrders = () => {
@@ -1148,7 +1342,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const mgmtPrevPeriodOrders = getMgmtPrevPeriodOrders();
   const mgmtPrevTotal = mgmtPrevPeriodOrders.length;
   const mgmtPrevPending = mgmtPrevPeriodOrders.filter(o => o.status === 'Pending').length;
-  const mgmtPrevDelivered = mgmtPrevPeriodOrders.filter(o => o.status === 'Delivered').length;
+  const mgmtPrevDelivered = mgmtPrevPeriodOrders.filter(o => o.status === 'Dispatched from Company').length;
   const mgmtPrevCancelled = mgmtPrevPeriodOrders.filter(o => o.status === 'Cancelled').length;
 
   const mgmtTrendTotal = getTrendPercentage(mgmtTotalOrders, mgmtPrevTotal);
@@ -1231,8 +1425,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
   const mgmtStatusOverview = [
     { label: 'Pending Approval', val: mgmtPendingOrders, color: '#ea580c' },
     { label: 'Approved', val: mgmtApprovedOrders, color: '#16a34a' },
-    { label: 'Dispatched', val: mgmtDispatchedOrders, color: '#0d47a1' },
-    { label: 'Delivered', val: mgmtDeliveredOrders, color: '#8b5cf6' },
+    { label: 'Dispatched from Lab', val: mgmtDispatchedOrders, color: '#0d47a1' },
+    { label: 'Dispatched from Company', val: mgmtDeliveredOrders, color: '#8b5cf6' },
     { label: 'Cancelled', val: mgmtCancelledOrders, color: '#dc2626' }
   ].map(item => ({
     ...item,
@@ -1304,7 +1498,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         .btn-primary:hover { background-color: #002171; }
         .btn-reset { background-color: #ffffff; border: 1px solid #cbd5e1; color: #475569; font-size: 0.78rem; font-weight: 700; border-radius: 6px; padding: 8px 16px; cursor: pointer; height: 36px; transition: all 0.2s ease; outline: none; }
         .btn-reset:hover { border-color: #94a3b8; background-color: #f8fafc; }
-        .subtab-bar { border-bottom: 1px solid #e2e8f0; display: flex; gap: 32px; padding-left: 4px; }
+        .subtab-bar { border-bottom: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 12px 32px; padding-left: 4px; row-gap: 0; }
         .subtab-item { padding-bottom: 12px; cursor: pointer; font-size: 0.8rem; font-weight: 800; color: #64748b; border-bottom: 2.5px solid transparent; transition: all 0.2s ease; }
         .subtab-item.active { border-bottom-color: #d32f2f; color: #d32f2f; }
         .subtab-item:hover { color: #d32f2f; }
@@ -1472,6 +1666,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
           <div className="filters-group">
             {activeTab === 'mr_performance' && (
               <select className="filter-select" value={selectedMr} onChange={(e) => setSelectedMr(e.target.value)}>
+                <option value="">All MRs</option>
                 {mrs.map(mr => (
                   <option key={mr.id} value={`${mr.user?.name || mr.name || ''} (${mr.code})`}>
                     {mr.user?.name || mr.name || ''} ({mr.code})
@@ -1534,8 +1729,9 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 <p className="reports-subtitle">Get real-time insights and analytics on order processing</p>
               </div>
               <div className="reports-header-actions">
-                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export</button>
-                <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button>
+                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export Excel</button>
+                <button className="btn-outline" onClick={handleDownloadPDF}><DownloadIcon /> Export PDF</button>
+                {/* <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button> */}
               </div>
             </div>
 
@@ -1544,7 +1740,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
               {[
                 { title: 'Total Orders', value: mgmtTotalOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendTotal.pct, up: mgmtTrendTotal.up, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.06)' },
                 { title: 'Pending Orders', value: mgmtPendingOrders.toLocaleString(), sub: 'Awaiting Approval', pct: mgmtTrendPending.pct, up: mgmtTrendPending.up, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.06)' },
-                { title: 'Delivered Orders', value: mgmtDeliveredOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendDelivered.pct, up: mgmtTrendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.06)' },
+                { title: 'Dispatched from Company Orders', value: mgmtDeliveredOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendDelivered.pct, up: mgmtTrendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.06)' },
                 { title: 'Cancelled Orders', value: mgmtCancelledOrders.toLocaleString(), sub: 'This Period', pct: mgmtTrendCancelled.pct, up: mgmtTrendCancelled.up, icon: <CancelledIcon />, bg: 'rgba(220,38,38,0.06)' }
               ].map((card, i) => (
                 <div className="kpi-card" key={i}>
@@ -1554,7 +1750,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     <div className="kpi-sub">{card.sub}</div>
                     <div className="kpi-trend">
                       <span className={card.up ? 'trend-up' : 'trend-down'}>
-                        {card.up ? '↑' : '↓'} {card.pct}
+                        {card.up ? "\u2191" : "\u2193"} {card.pct}
                       </span>
                       <span>vs Last Period</span>
                     </div>
@@ -1771,8 +1967,9 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 <p className="reports-subtitle">View performance and analytical reports</p>
               </div>
               <div className="reports-header-actions">
-                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export</button>
-                <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button>
+                <button className="btn-outline" onClick={handleExportExcel}><DownloadIcon /> Export Excel</button>
+                <button className="btn-outline" onClick={handleDownloadPDF}><DownloadIcon /> Export PDF</button>
+                {/* <button className="btn-outline" onClick={handlePrint}><PrintIcon /> Print Report</button> */}
               </div>
             </div>
 
@@ -1783,8 +1980,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 { label: 'Orders Submitted', value: 'submitted' },
                 { label: 'Pending Orders', value: 'pending' },
                 { label: 'Orders Approved', value: 'approved' },
-                { label: 'Dispatched Orders', value: 'dispatched' },
-                { label: 'Delivery Report', value: 'delivery' },
+                { label: 'Dispatched from Lab Orders', value: 'dispatched' },
+                { label: 'Dispatched from Company', value: 'delivery' },
                 { label: 'Cancelled Orders', value: 'cancelled' }
               ].map(tab => (
                 <div key={tab.value} className={`subtab-item ${mrSubTab === tab.value ? 'active' : ''}`} onClick={() => handleSubtabClick(tab.value)}>
@@ -1798,8 +1995,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                 { title: 'Total Orders Submitted', value: submittedCount.toString(), pct: trendSubmitted.pct, up: trendSubmitted.up, icon: <SubmittedIcon />, bg: 'rgba(13,71,161,0.04)' },
                 { title: 'Pending Orders', value: pendingCount.toString(), pct: trendPending.pct, up: trendPending.up, icon: <PendingIcon />, bg: 'rgba(234,88,12,0.04)' },
                 { title: 'Approved Orders', value: approvedCount.toString(), pct: trendApproved.pct, up: trendApproved.up, icon: <ApprovedIcon />, bg: 'rgba(22,163,74,0.04)' },
-                { title: 'Dispatched Orders', value: dispatchedCount.toString(), pct: trendDispatched.pct, up: trendDispatched.up, icon: <DispatchedIcon />, bg: 'rgba(13,71,161,0.04)' },
-                { title: 'Delivered Orders', value: deliveredCount.toString(), pct: trendDelivered.pct, up: trendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.04)' },
+                { title: 'Dispatched from Lab Orders', value: dispatchedCount.toString(), pct: trendDispatched.pct, up: trendDispatched.up, icon: <DispatchedIcon />, bg: 'rgba(13,71,161,0.04)' },
+                { title: 'Dispatched from Company Orders', value: deliveredCount.toString(), pct: trendDelivered.pct, up: trendDelivered.up, icon: <DeliveredIcon />, bg: 'rgba(139,92,246,0.04)' },
                 { title: 'Cancelled Orders', value: cancelledCount.toString(), pct: trendCancelled.pct, up: trendCancelled.up, icon: <CancelledIcon />, bg: 'rgba(220,38,38,0.04)' }
               ].map((card, i) => (
                 <div className="kpi-card" key={i}>
@@ -1809,7 +2006,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     <div className="kpi-trend">
                       <span>This Period</span>
                       <span className={card.up ? 'trend-up' : 'trend-down'}>
-                        {card.up ? '▲' : '▼'} {card.pct} vs Last Period
+                        {card.up ? "\u25B2" : "\u25BC"} {card.pct} vs Last Period
                       </span>
                     </div>
                   </div>
@@ -1837,8 +2034,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                         <Line type="monotone" name="Submitted" dataKey="submitted" stroke="#64748b" strokeWidth={1.8} dot={{r:2,fill:'#64748b',stroke:'none'}} />
                         <Line type="monotone" name="Pending" dataKey="pending" stroke="#ea580c" strokeWidth={2} dot={{r:3,fill:'#ea580c',stroke:'none'}} />
                         <Line type="monotone" name="Approved" dataKey="approved" stroke="#16a34a" strokeWidth={2} dot={{r:3,fill:'#16a34a',stroke:'none'}} />
-                        <Line type="monotone" name="Dispatched" dataKey="dispatched" stroke="#0d47a1" strokeWidth={2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} />
-                        <Line type="monotone" name="Delivered" dataKey="delivered" stroke="#8b5cf6" strokeWidth={2} dot={{r:3,fill:'#8b5cf6',stroke:'none'}} />
+                        <Line type="monotone" name="Dispatched from Lab" dataKey="dispatched" stroke="#0d47a1" strokeWidth={2} dot={{r:3,fill:'#0d47a1',stroke:'none'}} />
+                        <Line type="monotone" name="Dispatched from Company" dataKey="delivered" stroke="#8b5cf6" strokeWidth={2} dot={{r:3,fill:'#8b5cf6',stroke:'none'}} />
                         <Line type="monotone" name="Cancelled" dataKey="cancelled" stroke="#dc2626" strokeWidth={2} dot={{r:3,fill:'#dc2626',stroke:'none'}} />
                         <Tooltip cursor={{stroke:'rgba(0,0,0,0.05)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
                       </LineChart>
@@ -1850,8 +2047,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                         <Bar name="Submitted" dataKey="submitted" fill="#64748b" />
                         <Bar name="Pending" dataKey="pending" fill="#ea580c" />
                         <Bar name="Approved" dataKey="approved" fill="#16a34a" />
-                        <Bar name="Dispatched" dataKey="dispatched" fill="#0d47a1" />
-                        <Bar name="Delivered" dataKey="delivered" fill="#8b5cf6" />
+                        <Bar name="Dispatched from Lab" dataKey="dispatched" fill="#0d47a1" />
+                        <Bar name="Dispatched from Company" dataKey="delivered" fill="#8b5cf6" />
                         <Bar name="Cancelled" dataKey="cancelled" fill="#dc2626" />
                         <Tooltip cursor={{fill:'rgba(0,0,0,0.03)'}} contentStyle={{fontSize:11,borderRadius:6,border:'1px solid #e2e8f0'}} />
                       </BarChart>
@@ -1863,8 +2060,8 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                     { name: 'Submitted', color: '#64748b' },
                     { name: 'Pending', color: '#ea580c' },
                     { name: 'Approved', color: '#16a34a' },
-                    { name: 'Dispatched', color: '#0d47a1' },
-                    { name: 'Delivered', color: '#8b5cf6' },
+                    { name: 'Dispatched from Lab', color: '#0d47a1' },
+                    { name: 'Dispatched from Company', color: '#8b5cf6' },
                     { name: 'Cancelled', color: '#dc2626' }
                   ].map(leg => (
                     <div key={leg.name} style={{display:'flex',alignItems:'center',gap:'6px'}}>
@@ -1944,7 +2141,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
                             <td>{row.date}<span style={{color:'#94a3b8',fontSize:'0.65rem',display:'block',marginTop:'2px'}}>{row.time}</span></td>
                             <td>{row.partyName}</td>
                             <td><span className="chip-status" style={{backgroundColor:statusColors.bg,color:statusColors.color}}>{row.status}</span></td>
-                            <td style={{textAlign:'right', fontWeight: 800}}>₹ {amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            <td style={{textAlign:'right', fontWeight: 800}}>{"\u20B9"} {amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                           </tr>
                         );
                       })}

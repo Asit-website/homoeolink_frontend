@@ -19,6 +19,7 @@ import {
   MenuItem,
   TextField,
   Autocomplete
+  ,Dialog, DialogContent, DialogActions, Slider, Checkbox, FormControlLabel
 } from '@mui/material';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
@@ -210,11 +211,13 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   };
 
   const handleCategoryChange = (rowId, category) => {
-    setOrderRows(orderRows.map(row => {
+    setPreferredCategory(category);
+    setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
       if (row.id === rowId) {
         return {
           ...row,
           category,
+          categoryChosen: category !== '',
           item: '',
           bio: '',
           dilution: '',
@@ -224,11 +227,11 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
         };
       }
       return row;
-    }));
+    }), category));
   };
 
   const handleItemChange = (rowId, itemName) => {
-    setOrderRows(orderRows.map(row => {
+    setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
       if (row.id === rowId) {
         let updatedRow = { ...row, item: itemName };
         if (row.category === 'Bio') {
@@ -263,7 +266,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
         return updatedRow;
       }
       return row;
-    }));
+    }), preferredCategory));
   };
 
   const validateOrder = () => {
@@ -312,9 +315,16 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   
   // Dynamic rows: Initialize with 1 row
   const [orderRows, setOrderRows] = useState([
-    { id: 1, item: '', category: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0, remarks: '' },
+    { id: 1, item: '', category: '', categoryChosen: false, bio: '', dilution: '', mt: '', packing: '', quantity: 0, remarks: '' },
   ]);
   const [remarks, setRemarks] = useState('');
+  const [preferredCategory, setPreferredCategory] = useState('');
+  const [cropQueue, setCropQueue] = useState([]);
+  const [cropImage, setCropImage] = useState(null);
+  const [cropArea, setCropArea] = useState({ left: 0, top: 0, right: 100, bottom: 100 });
+  const cropDragRef = useRef(null);
+  const [showSubmitPreview, setShowSubmitPreview] = useState(false);
+  const [submissionAcknowledged, setSubmissionAcknowledged] = useState(false);
   
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -322,7 +332,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   // Form helper actions
   const handleAddRow = () => {
     const newId = orderRows.length > 0 ? Math.max(...orderRows.map(r => r.id)) + 1 : 1;
-    setOrderRows([...orderRows, { id: newId, item: '', category: '', bio: '', dilution: '', mt: '', packing: '', quantity: 0, remarks: '' }]);
+    setOrderRows([...orderRows, { id: newId, item: '', category: preferredCategory, categoryChosen: false, bio: '', dilution: '', mt: preferredCategory === 'MT' ? 'Q' : '', packing: '', quantity: 0, remarks: '' }]);
   };
 
   const handleDeleteRow = (id) => {
@@ -330,12 +340,25 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   };
 
   const handleUpdateRowField = (id, field, value) => {
-    setOrderRows(orderRows.map(row => {
+    setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
       if (row.id === id) {
         return { ...row, [field]: value };
       }
       return row;
-    }));
+    }), preferredCategory));
+  };
+
+  // Auto-open a new empty row whenever the last row gets user-entered content.
+  // Carried-over category alone doesn't count as filled, so filling several
+  // inputs on one row opens only ONE extra row below it.
+  const ensureTrailingEmptyRow = (rows, defaultCategory = '') => {
+    const last = rows[rows.length - 1];
+    const lastFilled = last && (last.categoryChosen || last.item || last.bio || last.dilution || last.mt || last.packing || (parseInt(last.quantity) || 0) > 0 || last.remarks);
+    if (lastFilled) {
+      const newId = rows.length > 0 ? Math.max(...rows.map(r => r.id)) + 1 : 1;
+      return [...rows, { id: newId, item: '', category: defaultCategory, categoryChosen: false, bio: '', dilution: '', mt: defaultCategory === 'MT' ? 'Q' : '', packing: '', quantity: 0, remarks: '' }];
+    }
+    return rows;
   };
 
   const showCol = (category, col) => {
@@ -346,69 +369,104 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
     return false;
   };
 
+  const openNextCrop = (queue) => {
+    if (!queue.length) {
+      setCropImage(null);
+      return;
+    }
+    const [next, ...rest] = queue;
+    setCropQueue(rest);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const image = new Image();
+      image.onload = () => {
+        setCropImage({ file: next, source: event.target.result, image });
+        setCropArea({ left: 0, top: 0, right: 100, bottom: 100 });
+      };
+      image.src = event.target.result;
+    };
+    reader.readAsDataURL(next);
+  };
+
+  const addPdf = (file) => {
+    const blobUrl = URL.createObjectURL(file);
+    const reader = new FileReader();
+    reader.onloadend = () => setAttachedFiles(prev => [...prev, {
+      id: Date.now() + Math.random(), name: file.name,
+      size: file.size > 1048576 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.round(file.size / 1024)} KB`,
+      preview: null, base64: reader.result, blobUrl
+    }]);
+    reader.readAsDataURL(file);
+  };
+
   const handleFileAttach = (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    
-    // Limit to max 10 images total
     const remaining = 10 - attachedFiles.length;
     const toProcess = files.slice(0, remaining);
-
-    toProcess.forEach(file => {
-      const fileSizeKB = Math.round(file.size / 1024);
-      const isImg = file.type.startsWith('image/');
-
-      if (isImg) {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const img = new Image();
-          img.src = event.target.result;
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            const MAX_WIDTH = 1024;
-            const MAX_HEIGHT = 1024;
-            let width = img.width;
-            let height = img.height;
-            if (width > height) {
-              if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-            } else {
-              if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
-            }
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.6);
-            const stringLength = compressedBase64.length - 'data:image/jpeg;base64,'.length;
-            const sizeInBytes = 4 * Math.ceil(stringLength / 3) * 0.5624896;
-            const compressedSizeKB = Math.round(sizeInBytes / 1024);
-            setAttachedFiles(prev => [...prev, {
-              id: Date.now() + Math.random(),
-              name: file.name,
-              size: `${compressedSizeKB} KB`,
-              preview: URL.createObjectURL(file),
-              base64: compressedBase64
-            }]);
-          };
-        };
-        reader.readAsDataURL(file);
-      } else {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setAttachedFiles(prev => [...prev, {
-            id: Date.now() + Math.random(),
-            name: file.name,
-            size: fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`,
-            preview: null,
-            base64: reader.result
-          }]);
-        };
-        reader.readAsDataURL(file);
-      }
-    });
-    // Reset input so same file can be selected again
+    toProcess.filter(file => file.type === 'application/pdf').forEach(addPdf);
+    const images = toProcess.filter(file => file.type.startsWith('image/'));
+    if (images.length) openNextCrop(images);
     e.target.value = '';
   };
+
+  const autoCropImage = () => {
+    if (!cropImage) return;
+    const { image } = cropImage;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 600 / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const bg = [data[0], data[1], data[2]];
+    let minX = canvas.width, minY = canvas.height, maxX = 0, maxY = 0, found = false;
+    for (let y = 0; y < canvas.height; y += 3) for (let x = 0; x < canvas.width; x += 3) {
+      const i = (y * canvas.width + x) * 4;
+      if (Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 70) {
+        minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); found = true;
+      }
+    }
+    if (found && maxX - minX > canvas.width * 0.25 && maxY - minY > canvas.height * 0.25) {
+      const pad = 2;
+      setCropArea({ left: Math.max(0, (minX / canvas.width) * 100 - pad), top: Math.max(0, (minY / canvas.height) * 100 - pad), right: Math.min(100, (maxX / canvas.width) * 100 + pad), bottom: Math.min(100, (maxY / canvas.height) * 100 + pad) });
+    }
+  };
+
+  const saveCroppedImage = () => {
+    if (!cropImage) return;
+    const { image, file } = cropImage;
+    const x = Math.round(image.naturalWidth * cropArea.left / 100), y = Math.round(image.naturalHeight * cropArea.top / 100);
+    const w = Math.max(1, Math.round(image.naturalWidth * (cropArea.right - cropArea.left) / 100)), h = Math.max(1, Math.round(image.naturalHeight * (cropArea.bottom - cropArea.top) / 100));
+    const scale = Math.min(1, 1024 / Math.max(w, h));
+    const canvas = document.createElement('canvas'); canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
+    const base64 = canvas.toDataURL('image/jpeg', 0.75);
+    setAttachedFiles(prev => [...prev, { id: Date.now() + Math.random(), name: file.name, size: `${Math.round((base64.length * 0.75) / 1024)} KB`, preview: base64, base64 }]);
+    openNextCrop(cropQueue);
+  };
+
+  const startCropDrag = (event) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    cropDragRef.current = { x: event.clientX, y: event.clientY, area: { ...cropArea } };
+  };
+
+  const moveCropArea = (event) => {
+    const drag = cropDragRef.current;
+    if (!drag) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const dx = ((event.clientX - drag.x) / bounds.width) * 100;
+    const dy = ((event.clientY - drag.y) / bounds.height) * 100;
+    const width = drag.area.right - drag.area.left;
+    const height = drag.area.bottom - drag.area.top;
+    const left = Math.max(0, Math.min(100 - width, drag.area.left + dx));
+    const top = Math.max(0, Math.min(100 - height, drag.area.top + dy));
+    setCropArea({ left, top, right: left + width, bottom: top + height });
+  };
+
+  const stopCropDrag = () => { cropDragRef.current = null; };
 
   const handleRemoveFile = (id) => {
     setAttachedFiles(prev => {
@@ -416,6 +474,12 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
       if (removed?.preview) URL.revokeObjectURL(removed.preview);
       return prev.filter(f => f.id !== id);
     });
+  };
+
+  const openSubmitPreview = () => {
+    if (!validateOrder()) return;
+    setSubmissionAcknowledged(false);
+    setShowSubmitPreview(true);
   };
 
   const submitOrderToBackend = async (targetStatus, successTitle, successMsg, notificationType) => {
@@ -588,6 +652,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
               <Box 
                 onClick={() => cameraInputRef.current?.click()}
                 sx={{
+                  display: { xs: 'block', md: 'none' },
                   flex: 1,
                   width: '100%',
                   border: '2px dashed #fca5a5',
@@ -658,6 +723,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
               style={{ display: 'none' }} 
               accept="image/*"
               capture="environment"
+              multiple
               onChange={handleFileAttach}
             />
           </Grid>
@@ -1139,8 +1205,8 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
           ))}
         </Box>
 
-        {/* Add More Rows Button */}
-        <Button
+        {/* Add More Rows Button - commented out: rows now auto-open when the last row gets any selection */}
+        {/* <Button
           variant="outlined"
           onClick={handleAddRow}
           startIcon={<AddIcon />}
@@ -1159,7 +1225,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
           }}
         >
           Add More Rows
-        </Button>
+        </Button> */}
       </Box>
 
       {/* SECTION D: REMARKS */}
@@ -1249,12 +1315,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
 
         <Button
           variant="contained"
-          onClick={() => submitOrderToBackend(
-            'pending', 
-            'Order Submitted!', 
-            'Congratulations! Your Order has been successfully submitted to Dr. S.C. Deb Homoeo Research Laboratory.', 
-            'success'
-          )}
+          onClick={openSubmitPreview}
           startIcon={<SendIcon />}
           sx={{
             bgcolor: '#d32f2f',
@@ -1276,6 +1337,77 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
       </Box>
 
       {/* Center Alert Notification Modal */}
+      <Dialog open={showSubmitPreview} onClose={() => setShowSubmitPreview(false)} maxWidth="lg" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+        <DialogContent sx={{ pt: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 800, color: '#1e293b' }}>Review order before submission</Typography>
+          <Typography variant="body2" sx={{ color: '#64748b', mt: 0.5, mb: 2.5 }}>
+            Please verify all order items and attachments.
+          </Typography>
+          <Box sx={{ bgcolor: '#fff8f8', borderRadius: 2, px: 2, py: 1.5, mb: 2 }}>
+            <Typography variant="body2" sx={{ fontWeight: 800 }}>{partyDetails?.name || 'Selected Party'}</Typography>
+            <Typography variant="caption" sx={{ color: '#64748b' }}>{partyDetails?.code || ''}</Typography>
+          </Box>
+          {orderRows.some(row => row.category && row.item && row.quantity > 0) && <>
+          <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>Order items</Typography>
+          <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2, mb: 2.5 }}>
+            <Table size="small">
+              <TableHead><TableRow sx={{ bgcolor: '#fef2f2' }}><TableCell>#</TableCell><TableCell>Item / Category</TableCell><TableCell>Power / Potency / Packing</TableCell><TableCell align="center">Qty</TableCell></TableRow></TableHead>
+              <TableBody>
+                {orderRows.filter(row => row.category && row.item && row.quantity > 0).map((row, index) => (
+                  <TableRow key={row.id}><TableCell>{index + 1}</TableCell><TableCell><Typography variant="body2" sx={{ fontWeight: 700 }}>{row.item}</Typography><Typography variant="caption">{row.category}</Typography></TableCell><TableCell>{[row.bio, row.dilution, row.mt, row.packing].filter(Boolean).join(' · ') || '—'}</TableCell><TableCell align="center">{row.quantity}</TableCell></TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          </>}
+          <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>Attachments ({attachedFiles.length})</Typography>
+          {attachedFiles.length ? <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 2, mb: 2 }}>
+            {attachedFiles.map((file, index) => <Box key={file.id} sx={{ width: { xs: '100%', sm: 220 }, border: '1px solid #e2e8f0', borderRadius: 2, p: 1, bgcolor: '#fff' }}>
+              {file.preview ? <img src={file.preview} alt={file.name} style={{ width: '100%', height: 135, objectFit: 'cover', borderRadius: 6, display: 'block' }} /> : <Box sx={{ height: 135, borderRadius: 1, overflow: 'hidden', bgcolor: '#f8fafc', position: 'relative' }}>{file.blobUrl ? (<iframe src={file.blobUrl} title={`PDF preview: ${file.name}`} style={{ width: '100%', height: '100%', border: 'none', display: 'block', pointerEvents: 'none' }} />) : (<Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}><DescriptionIcon color="error" /><Typography variant="caption">PDF preview unavailable</Typography></Box>)}</Box>}
+              <Typography variant="body2" display="block" sx={{ mt: 1, fontWeight: 800 }}>{file.preview ? `Image ${index + 1}` : 'PDF document'}</Typography>
+              <Typography variant="caption" display="block" sx={{ color: '#64748b', overflowWrap: 'anywhere', lineHeight: 1.25 }}>{file.name}</Typography>
+            </Box>)}
+          </Box> : <Typography variant="body2" sx={{ color: '#94a3b8', mb: 2 }}>No attachments added.</Typography>}
+          {remarks && <Box sx={{ mb: 1 }}><Typography variant="subtitle2" sx={{ fontWeight: 800 }}>Remarks</Typography><Typography variant="body2" sx={{ color: '#64748b' }}>{remarks}</Typography></Box>}
+          <FormControlLabel sx={{ mt: 1.5 }} control={<Checkbox checked={submissionAcknowledged} onChange={(e) => setSubmissionAcknowledged(e.target.checked)} color="error" />} label={<Typography variant="body2">I have verified the order details and attachments.</Typography>} />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setShowSubmitPreview(false)} sx={{ color: '#64748b' }}>Back to edit</Button>
+          <Button disabled={!submissionAcknowledged} variant="contained" onClick={() => { setShowSubmitPreview(false); submitOrderToBackend('pending', 'Order Submitted!', 'Congratulations! Your Order has been successfully submitted to Dr. S.C. Deb Homoeo Research Laboratory.', 'success'); }} sx={{ bgcolor: '#d32f2f', fontWeight: 800 }}>Acknowledge & Submit</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(cropImage)} maxWidth="sm" fullWidth>
+        <DialogContent sx={{ pt: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 800, color: '#1e293b' }}>Crop image</Typography>
+          <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 2 }}>
+            Auto Crop detects the document area. Use the controls below to adjust it manually.
+          </Typography>
+          {cropImage && (
+            <Box onPointerMove={moveCropArea} onPointerUp={stopCropDrag} onPointerCancel={stopCropDrag} sx={{ position: 'relative', bgcolor: '#0f172a', borderRadius: 2, overflow: 'hidden', lineHeight: 0, touchAction: 'none' }}>
+              <img src={cropImage.source} alt="Crop preview" style={{ width: '100%', maxHeight: '48vh', objectFit: 'contain', opacity: 0.52, display: 'block' }} />
+              <Box onPointerDown={startCropDrag} sx={{ position: 'absolute', left: `${cropArea.left}%`, top: `${cropArea.top}%`, width: `${cropArea.right - cropArea.left}%`, height: `${cropArea.bottom - cropArea.top}%`, border: '2px solid #fff', boxShadow: '0 0 0 2000px rgba(0,0,0,0.25)', cursor: 'grab', touchAction: 'none', '&:active': { cursor: 'grabbing' } }} />
+            </Box>
+          )}
+          <Button onClick={autoCropImage} variant="outlined" fullWidth sx={{ mt: 2, color: '#d32f2f', borderColor: '#fca5a5', fontWeight: 700 }}>Auto Crop Document</Button>
+          <Grid container spacing={1.5} sx={{ mt: 1 }}>
+            {[
+              ['Left', 'left', 0, cropArea.right - 1], ['Top', 'top', 0, cropArea.bottom - 1],
+              ['Right', 'right', cropArea.left + 1, 100], ['Bottom', 'bottom', cropArea.top + 1, 100]
+            ].map(([label, field, min, max]) => (
+              <Grid item xs={6} key={field}>
+                <Typography variant="caption" sx={{ fontWeight: 700 }}>{label}</Typography>
+                <Slider size="small" value={cropArea[field]} min={min} max={max} onChange={(_, value) => setCropArea(prev => ({ ...prev, [field]: value }))} />
+              </Grid>
+            ))}
+          </Grid>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => openNextCrop(cropQueue)} sx={{ color: '#64748b' }}>Skip</Button>
+          <Button onClick={saveCroppedImage} variant="contained" sx={{ bgcolor: '#d32f2f', fontWeight: 700 }}>Crop & Attach</Button>
+        </DialogActions>
+      </Dialog>
+
       <CustomNotification 
         open={notification.open}
         onClose={handleCloseNotification}

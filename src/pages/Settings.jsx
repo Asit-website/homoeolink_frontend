@@ -48,6 +48,17 @@ const GroupIcon = () => (
   </svg>
 );
 
+const BankIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="3" y1="22" x2="21" y2="22"></line>
+    <line x1="6" y1="18" x2="6" y2="11"></line>
+    <line x1="10" y1="18" x2="10" y2="11"></line>
+    <line x1="14" y1="18" x2="14" y2="11"></line>
+    <line x1="18" y1="18" x2="18" y2="11"></line>
+    <polygon points="12 2 20 7 4 7"></polygon>
+  </svg>
+);
+
 const AddIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -227,6 +238,24 @@ const Settings = ({ userRole, showToast }) => {
     fetchTerritories();
   }, []);
 
+  const [bankList, setBankList] = useState([]);
+
+  const fetchBanks = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/banks`);
+      if (response.ok) {
+        const data = await response.json();
+        setBankList(data);
+      }
+    } catch (error) {
+      console.error('Error fetching Banks:', error);
+    }
+  };
+
+  useEffect(() => {
+    fetchBanks();
+  }, []);
+
   // Card details definition
   const masters = [
     { id: 'bio', title: 'Bio Master', desc: 'Configure Biochemic tissue remedies, formulas & combinations.', count: bioList.length, icon: <BioIcon />, grad: 'linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%)', badgeColor: '#3b82f6' },
@@ -236,6 +265,7 @@ const Settings = ({ userRole, showToast }) => {
     { id: 'group_item', title: 'Group Master', desc: 'Manage group products and packaging size wise item entries.', count: groupItemList.length, icon: <GroupIcon />, grad: 'linear-gradient(135deg, #ec4899 0%, #be185d 100%)', badgeColor: '#ec4899' },
     { id: 'transporter', title: 'Transporter Master', desc: 'Manage transporter names used in challan entries.', count: transporterList.length, icon: <GroupIcon />, grad: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)', badgeColor: '#0ea5e9' },
     { id: 'territory', title: 'Territory Master', desc: 'Manage territory/area names used in challan entries.', count: territoryList.length, icon: <GroupIcon />, grad: 'linear-gradient(135deg, #84cc16 0%, #65a30d 100%)', badgeColor: '#84cc16' },
+    { id: 'bank', title: 'Bank Master', desc: 'Manage bank names for payment & challan records.', count: bankList.length, icon: <BankIcon />, grad: 'linear-gradient(135deg, #64748b 0%, #334155 100%)', badgeColor: '#64748b' },
   ];
 
   // Get active list database
@@ -248,6 +278,7 @@ const Settings = ({ userRole, showToast }) => {
       case 'group_item': return groupItemList;
       case 'transporter': return transporterList;
       case 'territory': return territoryList;
+      case 'bank': return bankList;
       default: return [];
     }
   };
@@ -256,8 +287,8 @@ const Settings = ({ userRole, showToast }) => {
     const list = getActiveList();
     if (!searchTerm.trim()) return list;
     return list.filter(item => 
-      item.code.toLowerCase().includes(searchTerm.toLowerCase()) || 
-      item.name.toLowerCase().includes(searchTerm.toLowerCase())
+      (item.code || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
+      (item.name || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
   };
 
@@ -475,6 +506,9 @@ const Settings = ({ userRole, showToast }) => {
     } else if (activeMaster === 'territory') {
       setExtraField1('');
       setExtraField2('');
+    } else if (activeMaster === 'bank') {
+      setExtraField1('');
+      setExtraField2('');
     }
     setItemStatus(item.status);
     setShowModal(true);
@@ -689,6 +723,32 @@ const Settings = ({ userRole, showToast }) => {
       return;
     }
 
+    if (activeMaster === 'bank') {
+      try {
+        const url = editingItem
+          ? `${API_BASE_URL}/api/banks/${editingItem.id}`
+          : `${API_BASE_URL}/api/banks`;
+        const method = editingItem ? 'PUT' : 'POST';
+        const payload = { name: itemName.toUpperCase(), status: itemStatus };
+        const response = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (response.ok) {
+          await fetchBanks();
+          setShowModal(false);
+          if (showToast) showToast(editingItem ? 'Bank updated successfully!' : 'Bank created successfully!', 'success');
+        } else {
+          const err = await response.json();
+          alert(err.message || 'Failed to save Bank');
+        }
+      } catch (error) {
+        alert('Error connecting to backend server');
+      }
+      return;
+    }
+
     setShowModal(false);
   };
 
@@ -808,6 +868,14 @@ const Settings = ({ userRole, showToast }) => {
       } catch (error) { if (showToast) showToast('Error connecting to backend server', 'error'); }
       return;
     }
+    if (activeMaster === 'bank') {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/banks/${id}`, { method: 'DELETE' });
+        if (response.ok) { await fetchBanks(); if (showToast) showToast('Bank deleted successfully!', 'success'); }
+        else { if (showToast) showToast('Failed to delete Bank', 'error'); }
+      } catch (error) { if (showToast) showToast('Error connecting to backend server', 'error'); }
+      return;
+    }
     if (showToast) showToast('Item deleted successfully!', 'success');
   };
 
@@ -901,6 +969,13 @@ const Settings = ({ userRole, showToast }) => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/territories/${item.id}/toggle-status`, { method: 'PATCH' });
         if (response.ok) { await fetchTerritories(); } else { alert('Failed to toggle status'); }
+      } catch (error) { alert('Error connecting to backend server'); }
+      return;
+    }
+    if (activeMaster === 'bank') {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/banks/${item.id}/toggle-status`, { method: 'PATCH' });
+        if (response.ok) { await fetchBanks(); } else { alert('Failed to toggle status'); }
       } catch (error) { alert('Error connecting to backend server'); }
       return;
     }
@@ -1560,6 +1635,7 @@ const Settings = ({ userRole, showToast }) => {
               {activeMaster === 'group_item' && 'Group Name (Packaging Size Wise Item Entry) Master'}
               {activeMaster === 'transporter' && 'Transporter Master'}
               {activeMaster === 'territory' && 'Territory Master'}
+              {activeMaster === 'bank' && 'Bank Master'}
             </h4>
             <p>
               {activeMaster === 'bio' && 'Manage chemical tissue combinations and active cell mineral salts.'}
@@ -1569,6 +1645,7 @@ const Settings = ({ userRole, showToast }) => {
               {activeMaster === 'group_item' && 'Manage packaging wise item groups, custom sizes and entries.'}
               {activeMaster === 'transporter' && 'Manage transporter names used in challan entry forms.'}
               {activeMaster === 'territory' && 'Manage territory/area names used in challan entry forms.'}
+              {activeMaster === 'bank' && 'Manage bank names used in payment and challan records.'}
             </p>
           </div>
 
@@ -1577,7 +1654,7 @@ const Settings = ({ userRole, showToast }) => {
               <span className="icon"><SearchIcon /></span>
               <input 
                 type="text" 
-                placeholder={`Search ${activeMaster === 'transporter' ? 'Transporter' : activeMaster === 'territory' ? 'Territory' : activeMaster === 'bio' ? 'Bio' : activeMaster === 'dilution' ? 'Dilution' : activeMaster === 'tincture' ? 'Tincture' : activeMaster === 'patent' ? 'Patent' : 'Group'}...`}
+                placeholder={`Search ${activeMaster === 'transporter' ? 'Transporter' : activeMaster === 'territory' ? 'Territory' : activeMaster === 'bank' ? 'Bank' : activeMaster === 'bio' ? 'Bio' : activeMaster === 'dilution' ? 'Dilution' : activeMaster === 'tincture' ? 'Tincture' : activeMaster === 'patent' ? 'Patent' : 'Group'}...`}
                 value={searchTerm}
                 onChange={e => { setSearchTerm(e.target.value); setCurrentPage(1); }}
               />
@@ -1635,7 +1712,7 @@ const Settings = ({ userRole, showToast }) => {
             <thead>
               <tr>
                 <th style={{ width: 50, textAlign: 'center' }}>S.No</th>
-                <th>{activeMaster === 'bio' ? 'Bio Name' : activeMaster === 'dilution' ? 'Dilution Name' : activeMaster === 'tincture' ? 'Mother Tincture Name' : activeMaster === 'patent' ? 'Patent Name' : activeMaster === 'group_item' ? 'Group Name' : 'Name'}</th>
+                <th>{activeMaster === 'bio' ? 'Bio Name' : activeMaster === 'dilution' ? 'Dilution Name' : activeMaster === 'tincture' ? 'Mother Tincture Name' : activeMaster === 'patent' ? 'Patent Name' : activeMaster === 'group_item' ? 'Group Name' : activeMaster === 'bank' ? 'Bank Name' : 'Name'}</th>
                 
                 {/* Dynamic Columns based on active card */}
                 {activeMaster === 'bio' && (
@@ -1794,7 +1871,8 @@ const Settings = ({ userRole, showToast }) => {
               <span>
               {activeMaster === 'transporter' && (editingItem ? 'Edit Transporter' : 'Add New Transporter')}
               {activeMaster === 'territory' && (editingItem ? 'Edit Territory' : 'Add New Territory')}
-              {activeMaster !== 'transporter' && activeMaster !== 'territory' && (editingItem ? 'Edit Master Item' : 'Add New Master Item')}
+              {activeMaster === 'bank' && (editingItem ? 'Edit Bank' : 'Add New Bank')}
+              {activeMaster !== 'transporter' && activeMaster !== 'territory' && activeMaster !== 'bank' && (editingItem ? 'Edit Master Item' : 'Add New Master Item')}
             </span>
               <button type="button" className="modal-close-btn" onClick={() => setShowModal(false)}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -1808,13 +1886,13 @@ const Settings = ({ userRole, showToast }) => {
 
               <div className="form-group">
                 <label className="form-label">
-                  {activeMaster === 'bio' ? 'Bio Name' : activeMaster === 'dilution' ? 'Dilution Name' : activeMaster === 'tincture' ? 'Mother Tincture Name' : activeMaster === 'patent' ? 'Patent Name' : activeMaster === 'group_item' ? 'Group Name' : 'Item Name'}
+                  {activeMaster === 'bio' ? 'Bio Name' : activeMaster === 'dilution' ? 'Dilution Name' : activeMaster === 'tincture' ? 'Mother Tincture Name' : activeMaster === 'patent' ? 'Patent Name' : activeMaster === 'group_item' ? 'Group Name' : activeMaster === 'bank' ? 'Bank Name' : 'Item Name'}
                   <span style={{ color: '#ef4444', marginLeft: '3px' }}>*</span>
                 </label>
                 <input 
                   type="text" 
                   className="form-input" 
-                  placeholder={activeMaster === 'bio' ? "Enter Bio Name" : activeMaster === 'dilution' ? "Enter Dilution Name" : activeMaster === 'tincture' ? "Enter Mother Tincture Name" : activeMaster === 'patent' ? "Enter Patent Name" : activeMaster === 'group_item' ? "Enter Group Name" : "Enter full item name"}
+                  placeholder={activeMaster === 'bio' ? "Enter Bio Name" : activeMaster === 'dilution' ? "Enter Dilution Name" : activeMaster === 'tincture' ? "Enter Mother Tincture Name" : activeMaster === 'patent' ? "Enter Patent Name" : activeMaster === 'group_item' ? "Enter Group Name" : activeMaster === 'bank' ? "Enter Bank Name" : "Enter full item name"}
                   value={itemName}
                   onChange={e => setItemName(e.target.value)}
                   required

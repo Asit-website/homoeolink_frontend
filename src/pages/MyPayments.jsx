@@ -12,6 +12,7 @@ import PaymentIcon from '@mui/icons-material/Payment';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import PendingIcon from '@mui/icons-material/Pending';
+import PauseCircleIcon from '@mui/icons-material/PauseCircle';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 
 const initialPayments = [
@@ -51,6 +52,7 @@ const getStatusStyles = (status) => {
   switch (status) {
     case 'Verified': return { bgcolor: '#f0fdf4', color: '#16a34a', border: '1px solid #dcfce7' };
     case 'Pending': return { bgcolor: '#fff7ed', color: '#ea580c', border: '1px solid #ffedd5' };
+    case 'On Hold': return { bgcolor: '#eff6ff', color: '#0369a1', border: '1px solid #bfdbfe' };
     case 'Rejected': return { bgcolor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' };
     default: return { bgcolor: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0' };
   }
@@ -96,6 +98,7 @@ const MyPayments = ({ mrCode }) => {
     total: payments.length,
     verified: payments.filter(p => p.status === 'Verified').length,
     pending: payments.filter(p => p.status === 'Pending').length,
+    onHold: payments.filter(p => p.status === 'On Hold').length,
     totalAmount: payments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0),
   };
 
@@ -114,6 +117,7 @@ const MyPayments = ({ mrCode }) => {
           { label: 'TOTAL AMOUNT', value: `\u20B9${stats.totalAmount.toLocaleString()}`, color: '#0d47a1', bg: '#e3f2fd', icon: <AccountBalanceIcon sx={{ fontSize: 22, color: '#0d47a1' }} /> },
           { label: 'VERIFIED', value: stats.verified, color: '#16a34a', bg: '#f0fdf4', icon: <CheckCircleIcon sx={{ fontSize: 22, color: '#16a34a' }} /> },
           { label: 'PENDING', value: stats.pending, color: '#ea580c', bg: '#fff7ed', icon: <PendingIcon sx={{ fontSize: 22, color: '#ea580c' }} /> },
+          { label: 'ON HOLD', value: stats.onHold, color: '#0369a1', bg: '#eff6ff', icon: <PauseCircleIcon sx={{ fontSize: 22, color: '#0369a1' }} /> },
         ].map((s, i) => (
           <Card key={i} sx={{ border: '1px solid #e2e8f0', borderRadius: 2 }}>
             <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: '16px !important', px: 2 }}>
@@ -148,6 +152,7 @@ const MyPayments = ({ mrCode }) => {
           <MenuItem value="">All Status</MenuItem>
           <MenuItem value="Verified">Verified</MenuItem>
           <MenuItem value="Pending">Pending</MenuItem>
+          <MenuItem value="On Hold">On Hold</MenuItem>
           <MenuItem value="Rejected">Rejected</MenuItem>
         </Select>
         <Button
@@ -294,24 +299,46 @@ const MyPayments = ({ mrCode }) => {
               </Card>
             )}
 
+            {selectedPayment.status === 'Rejected' && selectedPayment.rejectionRemarks && (
+              <Card sx={{ border: '1.5px solid #fca5a5', borderRadius: 2, mb: 2, bgcolor: '#fef2f2' }}>
+                <CardContent>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#dc2626', flexShrink: 0 }} />
+                    <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', letterSpacing: 0.5 }}>Rejection Reason</Typography>
+                  </Box>
+                  <Typography sx={{ fontSize: '0.88rem', color: '#b91c1c', fontWeight: 700, lineHeight: 1.5 }}>{selectedPayment.rejectionRemarks}</Typography>
+                </CardContent>
+              </Card>
+            )}
+
             {selectedPayment.photoUrl && (
               <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 2, mb: 2 }}>
                 <CardContent>
                   <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', mb: 1, textTransform: 'uppercase' }}>Document Photo</Typography>
                   <Box sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden', bgcolor: '#f8fafc', p: 0.5, textAlign: 'center', mt: 1 }}>
-                    <img 
-                      src={selectedPayment.photoUrl} 
-                      alt="Payment Receipt Attachment" 
-                      style={{ maxWidth: '100%', maxHeight: '240px', objectFit: 'contain', borderRadius: 6, display: 'block', margin: '0 auto' }} 
-                    />
+                    {selectedPayment.photoUrl.startsWith('data:application/pdf') ? (
+                      <iframe 
+                        src={selectedPayment.photoUrl} 
+                        title="Payment Receipt PDF Attachment" 
+                        width="100%" 
+                        height="240px" 
+                        style={{ border: 'none', backgroundColor: '#fff' }}
+                      />
+                    ) : (
+                      <img 
+                        src={selectedPayment.photoUrl} 
+                        alt="Payment Receipt Attachment" 
+                        style={{ maxWidth: '100%', maxHeight: '240px', objectFit: 'contain', borderRadius: 6, display: 'block', margin: '0 auto' }} 
+                      />
+                    )}
                   </Box>
                   <Box sx={{ mt: 1, textAlign: 'right' }}>
                     <a 
                       href={selectedPayment.photoUrl} 
-                      download={`payment_receipt_${selectedPayment.id}.jpg`} 
+                      download={`payment_receipt_${selectedPayment.id}.${selectedPayment.photoUrl.startsWith('data:application/pdf') ? 'pdf' : 'jpg'}`} 
                       style={{ fontSize: '0.72rem', color: '#7c3aed', textDecoration: 'none', fontWeight: 800 }}
                     >
-                      Download Receipt
+                      Download {selectedPayment.photoUrl.startsWith('data:application/pdf') ? 'PDF' : 'Receipt'}
                     </a>
                   </Box>
                 </CardContent>

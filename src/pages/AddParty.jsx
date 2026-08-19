@@ -190,9 +190,10 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
     }
   };
 
-  const [mobile1, setMobile1] = useState(editingParty?.phone || '');
-  const [mobile2, setMobile2] = useState(editingParty?.phone2 || editingParty?.mobile2 || '');
+  const [mobile1, setMobile1] = useState(editingParty?.phone && editingParty.phone !== '--' ? editingParty.phone : '');
+  const [mobile2, setMobile2] = useState(editingParty?.phone2 && editingParty.phone2 !== '--' ? editingParty.phone2 : '');
   const [emailId, setEmailId] = useState(editingParty?.email && editingParty.email !== '--' ? editingParty.email : '');
+  const [emailId2, setEmailId2] = useState(editingParty?.email2 && editingParty.email2 !== '--' ? editingParty.email2 : '');
 
   const [underMrName, setUnderMrName] = useState(editingParty?.mrName || 'MR RAHUL KUMAR (MR1258)');
 
@@ -218,9 +219,10 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
     setDistrictsList(found ? found.districts : []);
     setDistrict(initialDistrict || editingParty?.area || '');
     setCountry(editingParty?.country || 'India');
-    setMobile1(editingParty?.phone || '');
-    setMobile2(editingParty?.phone2 || editingParty?.mobile2 || '');
+    setMobile1(editingParty?.phone && editingParty.phone !== '--' ? editingParty.phone : '');
+    setMobile2(editingParty?.phone2 && editingParty.phone2 !== '--' ? editingParty.phone2 : '');
     setEmailId(editingParty?.email && editingParty.email !== '--' ? editingParty.email : '');
+    setEmailId2(editingParty?.email2 && editingParty.email2 !== '--' ? editingParty.email2 : '');
     setUnderMrName(editingParty?.mrName || 'MR RAHUL KUMAR (MR1258)');
     setDrugLicense(editingParty?.drugLicense && editingParty.drugLicense !== '--' ? editingParty.drugLicense : '');
     setRegistrationNo(editingParty?.registrationNo && editingParty.registrationNo !== '--' ? editingParty.registrationNo : (editingParty?.code ? 'REG-' + editingParty.code : ''));
@@ -255,16 +257,12 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
       alert('State is required.');
       return;
     }
-    if (!mobile1.trim()) {
-      alert('Mobile Number 1 is required.');
-      return;
-    }
-    
-    // Mobile number validation
-    const cleanMobile1 = mobile1.replace(/\D/g, '');
-    if (cleanMobile1.length !== 10) {
-      alert('Mobile Number 1 must be exactly 10 digits.');
-      return;
+    if (mobile1.trim()) {
+      const cleanMobile1 = mobile1.replace(/\D/g, '');
+      if (cleanMobile1.length !== 10) {
+        alert('Mobile Number 1 must be exactly 10 digits.');
+        return;
+      }
     }
     if (mobile2.trim()) {
       const cleanMobile2 = mobile2.replace(/\D/g, '');
@@ -279,6 +277,13 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(emailId.trim())) {
         alert('Please enter a valid Email ID.');
+        return;
+      }
+    }
+    if (emailId2.trim()) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(emailId2.trim())) {
+        alert('Please enter a valid Email ID 2.');
         return;
       }
     }
@@ -299,11 +304,13 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
       phone: mobile1,
       phone2: mobile2 || '--',
       email: emailId || '--',
+      email2: emailId2 || '--',
       outstanding: editingParty?.outstanding || '₹ 0.00',
       lastOrder: editingParty?.lastOrder || 'Never',
       partyType,
       ownedName: partyType === 'Shop' ? ownedName : '--',
       mrName: underMrName,
+      mrCode: (underMrName.match(/\(([^)]*MR\d+)\)/i) || [])[1] || '',
       registrationNo: registrationNo || '--',
       gstNo: gstNo || '--',
       panNo: panNo || '--',
@@ -880,7 +887,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
           </div>
           <div className="fields-grid-3">
             <div className="form-group">
-              <label className="form-label">Mobile Number 1<span className="required-star">*</span></label>
+              <label className="form-label">Mobile Number 1</label>
               <div className="prefix-input-group">
                 <div className="input-prefix-box">+91</div>
                 <input 
@@ -921,6 +928,17 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
                 placeholder="Enter Email ID" 
                 value={emailId} 
                 onChange={e => setEmailId(e.target.value)} 
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Email ID 2</label>
+              <input 
+                type="email" 
+                className="form-input" 
+                placeholder="Enter Email ID 2" 
+                value={emailId2} 
+                onChange={e => setEmailId2(e.target.value)} 
               />
             </div>
           </div>

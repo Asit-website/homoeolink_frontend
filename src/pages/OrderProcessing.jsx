@@ -1,5 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { API_BASE_URL } from '../config';
+
+function getCropFillTransform(cropLeft, cropTop, cropRight, cropBottom) {
+  const subW = 100 - cropLeft - cropRight;
+  const subH = 100 - cropTop - cropBottom;
+  const s = Math.max(100 / Math.max(subW, 1), 100 / Math.max(subH, 1));
+  const cx = (cropLeft + 100 - cropRight) / 2;
+  const cy = (cropTop + 100 - cropBottom) / 2;
+  return `translate(${50 - s * cx}%, ${50 - s * cy}%) scale(${s})`;
+}
 import {
   Box,
   Typography,
@@ -28,6 +37,7 @@ import {
   Divider,
   FormControlLabel,
   Checkbox,
+  Slider,
   Radio,
   RadioGroup
 } from '@mui/material';
@@ -93,7 +103,9 @@ const mockItemsByOrder = {
 
 const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, onBack }) => {
   // Determine active order (fallback to first order if none selected)
-  const activeOrder = selectedOrder || orders[0] || {
+  // NOTE: fallback is memoized so its object identity stays stable across renders,
+  // otherwise effects depending on `activeOrder` re-run every render -> "Too many re-renders".
+  const fallbackOrder = useMemo(() => ({
     id: 'SCDORD001',
     date: '20 May 2025',
     time: '10:30 AM',
@@ -102,7 +114,9 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     partyName: 'SHREE MEDICAL STORE',
     city: 'Patna, Bihar',
     status: 'Pending'
-  };
+  }), []);
+  const activeOrder = selectedOrder || orders[0] || fallbackOrder;
+  const [dbParties, setDbParties] = useState([]);
   const baseId = activeOrder.id.split('/')[0];
   const getOrderItemsArray = () => {
     if (Array.isArray(activeOrder.items)) return activeOrder.items;
@@ -135,6 +149,21 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   };
   const orderItems = getSortedItems(getOrderItemsArray());
 
+  const activeParty = dbParties.find(p => (p.name || '').toUpperCase() === (activeOrder.partyName || '').toUpperCase());
+  const partyAddress = (activeParty && activeParty.address) || activeOrder.partyAddress || '';
+
+  const formatProcDateTime = (d) => {
+    const now = d || new Date();
+    const day = now.getDate();
+    const mon = now.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+    const yr = now.getFullYear();
+    let hrs = now.getHours();
+    const min = String(now.getMinutes()).padStart(2, '0');
+    const ampm = hrs >= 12 ? 'PM' : 'AM';
+    hrs = hrs % 12 || 12;
+    return `${day} ${mon} ${yr} ${hrs}:${min} ${ampm}`;
+  };
+
   const getNextSequentialOrderNo = () => {
     if (!orders || orders.length === 0) return 'SCDORD001';
     const approvedOrders = orders.filter(o => o.orderNo && o.orderNo.includes('/'));
@@ -157,12 +186,20 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   };
 
   // Helper to parse order ID structure
+  const getTodayPart2 = () => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  };
+
   const parseOrderId = (id) => {
     if (id && id.includes('/')) {
       const parts = id.split('/');
       return {
         part1: parts[0] || id,
-        part2: parts[1] || '20-05-2026',
+        part2: parts[1] || getTodayPart2(),
         part3: parts[2] || 'M, D',
         generated: true
       };
@@ -170,7 +207,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     const nextSeqNo = getNextSequentialOrderNo();
     return {
       part1: nextSeqNo,
-      part2: '20-05-2026',
+      part2: getTodayPart2(),
       part3: 'M, D',
       generated: false
     };
@@ -232,6 +269,8 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   });
   const [procRejectionCause, setProcRejectionCause] = useState(activeOrder.rejectionCause || '');
   const [procRemarks, setProcRemarks] = useState(activeOrder.remarks || '');
+  // Date/time when the Order ID was generated (used as PROCESSING DATE & TIME on prints)
+  const [procProcessedAt, setProcProcessedAt] = useState(activeOrder.processedAt ? new Date(activeOrder.processedAt) : null);
   // Effect to sync processing states when activeOrder data loads from database
   useEffect(() => {
     if (activeOrder) {
@@ -269,7 +308,9 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
 
       setProcRejectionCause(activeOrder.rejectionCause || '');
       setProcRemarks(activeOrder.remarks || '');
+      setProcProcessedAt(activeOrder.processedAt ? new Date(activeOrder.processedAt) : null);
       setActivePhotoIndex(0);
+      setCropSettings({});
     }
   }, [activeOrder?.id, activeOrder?.status, activeOrder?.deptCategory, activeOrder?.groups]);
 
@@ -401,8 +442,10 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
         originalPrintImagesStyles[i] = img.getAttribute('style');
         img.style.setProperty('display', 'block', 'important');
         img.style.setProperty('visibility', 'visible', 'important');
-        img.style.setProperty('height', 'auto', 'important');
-        img.style.setProperty('width', '100%', 'important');
+        if (!activeCrop.enabled) {
+          img.style.setProperty('height', 'auto', 'important');
+          img.style.setProperty('width', '100%', 'important');
+        }
         img.style.pageBreakInside = 'avoid';
         img.style.breakInside = 'avoid';
       });
@@ -411,12 +454,14 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
       const originalPrintImagesImgsStyles = [];
       printImagesImgs.forEach((img, i) => {
         originalPrintImagesImgsStyles[i] = img.getAttribute('style');
-        img.style.setProperty('width', '100%', 'important');
-        img.style.setProperty('height', 'auto', 'important');
-        img.style.setProperty('max-width', '100%', 'important');
-        img.style.setProperty('max-height', 'none', 'important');
-        img.style.setProperty('object-fit', 'contain', 'important');
-        img.style.setProperty('display', 'block', 'important');
+        if (!activeCrop.enabled) {
+          img.style.setProperty('width', '100%', 'important');
+          img.style.setProperty('height', 'auto', 'important');
+          img.style.setProperty('max-width', '100%', 'important');
+          img.style.setProperty('max-height', 'none', 'important');
+          img.style.setProperty('object-fit', 'contain', 'important');
+          img.style.setProperty('display', 'block', 'important');
+        }
       });
 
       const allDivs = element.querySelectorAll('div');
@@ -439,7 +484,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
       });
 
       const opt = {
-        margin: [0.15, 0.15, 0.15, 0.15],
+        margin: [0.15, 0.15, 0.4, 0.15],
         filename: `${printType === 'attachment' ? 'prescription' : 'order_items'}_${activeOrder.orderNo || activeOrder.id}.pdf`,
         image: { type: 'jpeg', quality: 0.98 },
         html2canvas: { 
@@ -510,13 +555,14 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
       return;
     }
     const printWindow = window.open('', '_blank');
+    const c = cropSettings[activePhotoIndex] || { enabled: false, top: 0, right: 0, bottom: 0, left: 0 };
     printWindow.document.write(`
       <html>
         <head>
           <title>Print Attachment - ${activeOrder.orderNo || activeOrder.id} (${activePhotoIndex + 1})</title>
           <style>
             body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: white; }
-            img { max-width: 100%; max-height: 100%; object-fit: contain; ${cropEnabled ? `clip-path: inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%);` : ''} }
+            img { max-width: 100%; max-height: 100%; object-fit: contain; ${c.enabled ? `clip-path: inset(${c.top}% ${c.right}% ${c.bottom}% ${c.left}%); transform: ${getCropFillTransform(c.left, c.top, c.right, c.bottom)}; transform-origin: top left;` : ''} }
           </style>
         </head>
         <body>
@@ -529,16 +575,114 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
 
 
   const [procZoom, setProcZoom] = useState(100);
-  const [cropEnabled, setCropEnabled] = useState(false);
-  const [cropTop, setCropTop] = useState(0);
-  const [cropRight, setCropRight] = useState(0);
-  const [cropBottom, setCropBottom] = useState(0);
-  const [cropLeft, setCropLeft] = useState(0);
+  const [cropSettings, setCropSettings] = useState({});
+  const [imageDims, setImageDims] = useState({});
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const getCropFor = (idx) => cropSettings[idx] || { enabled: false, top: 0, right: 0, bottom: 0, left: 0 };
+  const activeCrop = getCropFor(activePhotoIndex);
+  const updateActiveCrop = (patch) => {
+    setCropSettings(prev => ({
+      ...prev,
+      [activePhotoIndex]: { ...getCropFor(activePhotoIndex), ...patch }
+    }));
+  };
+  const cropDragRef = useRef(null);
+
+  const getCropArea = () => ({
+    left: activeCrop.left,
+    top: activeCrop.top,
+    right: 100 - activeCrop.right,
+    bottom: 100 - activeCrop.bottom
+  });
+
+  const setCropArea = (area) => {
+    updateActiveCrop({
+      left: area.left,
+      top: area.top,
+      right: 100 - area.right,
+      bottom: 100 - area.bottom
+    });
+  };
+
+  const startCropDrag = (event) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    cropDragRef.current = { x: event.clientX, y: event.clientY, area: getCropArea() };
+  };
+
+  const moveCropArea = (event) => {
+    const drag = cropDragRef.current;
+    if (!drag) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const dx = ((event.clientX - drag.x) / bounds.width) * 100;
+    const dy = ((event.clientY - drag.y) / bounds.height) * 100;
+    const width = drag.area.right - drag.area.left;
+    const height = drag.area.bottom - drag.area.top;
+    const left = Math.max(0, Math.min(100 - width, drag.area.left + dx));
+    const top = Math.max(0, Math.min(100 - height, drag.area.top + dy));
+    setCropArea({ left, top, right: left + width, bottom: top + height });
+  };
+
+  const stopCropDrag = () => { cropDragRef.current = null; };
+
+  const autoCropImage = () => {
+    if (!currentPhoto) return;
+    const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
+    if (isPdf) return;
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 600 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const bg = [data[0], data[1], data[2]];
+      let minX = canvas.width, minY = canvas.height, maxX = 0, maxY = 0, found = false;
+      for (let y = 0; y < canvas.height; y += 3) for (let x = 0; x < canvas.width; x += 3) {
+        const i = (y * canvas.width + x) * 4;
+        if (Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 70) {
+          minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); found = true;
+        }
+      }
+      if (found && maxX - minX > canvas.width * 0.25 && maxY - minY > canvas.height * 0.25) {
+        const pad = 2;
+        setCropArea({
+          left: Math.max(0, (minX / canvas.width) * 100 - pad),
+          top: Math.max(0, (minY / canvas.height) * 100 - pad),
+          right: Math.min(100, (maxX / canvas.width) * 100 + pad),
+          bottom: Math.min(100, (maxY / canvas.height) * 100 + pad)
+        });
+      }
+    };
+    image.src = currentPhoto;
+  };
+  const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
   const photoList = Array.isArray(activeOrder.photos) && activeOrder.photos.length > 0
     ? activeOrder.photos
     : (activeOrder.photoUrl ? [activeOrder.photoUrl] : []);
   const currentPhoto = photoList[activePhotoIndex] || activeOrder.photoUrl;
+
+  // Convert base64 PDF to Blob URL so Chrome can render large PDFs in iframes
+  const pdfBlobUrl = useMemo(() => {
+    if (!currentPhoto) return null;
+    const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.startsWith('data:octet-stream');
+    if (!isPdf) return null;
+    try {
+      const [header, base64Data] = currentPhoto.split(',');
+      const mimeMatch = header.match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : 'application/pdf';
+      const byteChars = atob(base64Data);
+      const byteNumbers = new Uint8Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+      const blob = new Blob([byteNumbers], { type: mime });
+      return URL.createObjectURL(blob);
+    } catch (e) {
+      return null;
+    }
+  }, [currentPhoto]);
+
   const [printPhotoList, setPrintPhotoList] = useState([]);
   const [loadingPdf, setLoadingPdf] = useState(false);
 
@@ -608,6 +752,21 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   const [groupItems, setGroupItems] = useState([]);
 
   useEffect(() => {
+    const fetchParties = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/parties`);
+        if (response.ok) {
+          const data = await response.json();
+          setDbParties(data);
+        }
+      } catch (err) {
+        console.error('Error fetching parties:', err);
+      }
+    };
+    fetchParties();
+  }, []);
+
+  useEffect(() => {
     const fetchGroupItems = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/group-items`);
@@ -643,6 +802,42 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     if (procCatDD) activeCats.push('DD');
     setProcOrderIdPart3(activeCats.join(', ') || '-');
   }, [procCatM, procCatD, procCatB, procCatDD]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const images = document.querySelectorAll('.print-image-item img');
+      images.forEach((img) => {
+        const idx = img.getAttribute('data-index');
+        if (idx !== null) {
+          setImageDims(prev => ({
+            ...prev,
+            [idx]: { width: img.clientWidth, height: img.clientHeight }
+          }));
+        }
+      });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    const measure = () => {
+      const images = document.querySelectorAll('.print-image-item img');
+      images.forEach((img) => {
+        const idx = img.getAttribute('data-index');
+        if (idx !== null) {
+          setImageDims(prev => ({
+            ...prev,
+            [idx]: { width: img.clientWidth, height: img.clientHeight }
+          }));
+        }
+      });
+    };
+    measure();
+    const timer = setTimeout(measure, 150);
+    return () => clearTimeout(timer);
+  }, [orientation, activePhotoIndex, activeCrop.enabled, printPhotoList]);
+
   const handleMainPrint = () => {
     window.print();
   };
@@ -687,12 +882,12 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                 <th style="width: 40px">Sl.</th>
                 <th>Category</th>
                 <th>Item</th>
-                <th>Remarks</th>
                 <th>Power</th>
                 <th>Potency</th>
                 <th>MT</th>
                 <th>Packing Size</th>
                 <th style="text-align: right">Qty.</th>
+                <th>Remarks</th>
               </tr>
             </thead>
             <tbody>
@@ -701,12 +896,12 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   <td>${idx + 1}</td>
                   <td style="font-weight: 700">${item.category}</td>
                   <td style="font-weight: 700">${item.item || item.name || item.itemName || ''}</td>
-                  <td style="color: #64748b">${item.remarks}</td>
                   <td>${item.bio}</td>
                   <td>${item.dilution}</td>
                   <td>${item.mt}</td>
                   <td style="font-weight: 600">${item.packingSize || item.packing || '-'}</td>
                   <td style="text-align: right; font-weight: 800; color: #dc2626">${item.quantity || item.qty || '-'}</td>
+                  <td style="color: #64748b">${item.remarks}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -768,37 +963,47 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   height: 600px !important;
                 }
               }
- /* Override index.css absolute position and height limits on print */
-              @media print {
-                .print-screen-only-pdf {
-                  display: none !important;
-                }
-                .print-image-item {
-                  display: block !important;
-                  width: 100% !important;
-                  margin-bottom: 24px !important;
-                  page-break-inside: avoid !important;
-                  break-inside: avoid !important;
-                }
-                .print-image-item img {
-                  width: auto !important;
-                  height: auto !important;
-                  max-width: 100% !important;
-                  max-height: 820px !important;
-                  display: block !important;
-                  margin: 0 auto !important;
-                  object-fit: contain !important;
-                }
-                html body #printable-area {
-                  height: auto !important;
-                  position: absolute !important;
-                  left: 0 !important;
-                  top: 0 !important;
-                  width: 100% !important;
-                  background: white !important;
-                  overflow: visible !important;
-                  display: block !important;
-                }
+/* Override index.css absolute position and height limits on print */
+               @page {
+                 size: auto;
+                 margin: 0;
+               }
+               @media print {
+                 .print-screen-only-pdf {
+                   display: none !important;
+                 }
+                 .print-image-item:not(.is-cropped) {
+                   display: block !important;
+                   width: 100% !important;
+                   margin-bottom: 24px !important;
+                   page-break-inside: avoid !important;
+                   break-inside: avoid !important;
+                 }
+                 .print-image-item.is-cropped {
+                   display: block !important;
+                   margin-bottom: 24px !important;
+                   page-break-inside: avoid !important;
+                   break-inside: avoid !important;
+                 }
+                 .print-image-item:not(.is-cropped) img {
+                   width: auto !important;
+                   height: auto !important;
+                   max-width: 100% !important;
+                   max-height: 820px !important;
+                   display: block !important;
+                   margin: 0 auto !important;
+                   object-fit: contain !important;
+                 }
+                 html body #printable-area {
+                   height: auto !important;
+                   position: absolute !important;
+                   left: 0 !important;
+                   top: 0 !important;
+                   width: 100% !important;
+                   background: white !important;
+                   overflow: visible !important;
+                   display: block !important;
+                 }
 .print-page {
                   height: auto !important;
                   aspect-ratio: auto !important;
@@ -807,7 +1012,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   box-shadow: none !important;
                   border: none !important;
                   margin: 0 !important;
-                  padding: 0 !important;
+                  padding: 12mm 12mm 2px 12mm !important;
                   box-sizing: border-box !important;
                 }
                 .print-images-container {
@@ -848,24 +1053,44 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       }
                     }}
                   >
-                    {/* Header section (Once) */}
+                                        {/* Header section (Once) - approved 3-column format */}
                     {incHeader && (
-                      <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 0.8 }}>
-                        <Typography sx={{ fontSize: '0.85rem', fontWeight: 800, color: '#0d47a1', textAlign: 'left' }}>
-                          {activeOrder.partyName}
-                        </Typography>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            Order ID: <span style={{ color: '#0f172a' }}>{procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}</span>
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            Date: <span style={{ color: '#0f172a' }}>{activeOrder.date} {activeOrder.time}</span>
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            MR: <span style={{ color: '#0f172a' }}>{activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})</span>
+                      <>
+                        <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+                          {/* LEFT: FROM / TO */}
+                          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'left' }}>
+                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#0f172a' }}>
+                              FROM, <span style={{ textTransform: 'uppercase' }}>{activeOrder.partyName}</span>
+                            </Typography>
+                            {partyAddress && (
+                              <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 600 }}>
+                                ({partyAddress})
+                              </Typography>
+                            )}
+                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#b71c1c' }}>
+                              TO, DR S C DEB HOMOEO RESEARCH LABORATORY PVT. LTD
+                            </Typography>
+                          </Box>
+                          {/* RIGHT: ASM / SENDING / PROCESSING */}
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              ASM: {activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              SENDING DATE & TIME: {activeOrder.date} {activeOrder.time}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              PROCESSING DATE & TIME: {formatProcDateTime(procProcessedAt)}
+                            </Typography>
+                          </Box>
+                        </Box>
+                        {/* CENTER: Title */}
+                        <Box sx={{ py: 1.2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 1 }}>
+                            ORDER ITEM LIST
                           </Typography>
                         </Box>
-                      </Box>
+                      </>
                     )}
 
                     {/* Images container (CSS controls screen/print display) */}
@@ -904,7 +1129,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                                       }}
                                     >
                                       <iframe
-                                        src={currentPhoto}
+                                        src={pdfBlobUrl || currentPhoto}
                                         title="PDF Screen Preview"
                                         style={{
                                           width: '100%',
@@ -918,29 +1143,39 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
 
                                   {/* Print View & Screen View (for non-PDFs / print images) */}
                                   {printPhotoList.map((photoUrl, index) => {
+                                    const crop = getCropFor(index);
+                                    const isCropped = crop.enabled && (crop.top > 0 || crop.bottom > 0 || crop.left > 0 || crop.right > 0);
+
                                     return (
                                       <Box
                                         key={index}
-                                        className={`print-image-item ${index === activePhotoIndex ? 'active' : ''}`}
+                                        className={`print-image-item ${index === activePhotoIndex ? 'active' : ''} ${isCropped ? 'is-cropped' : ''}`}
                                         sx={{
                                           width: '100%',
+                                          overflow: 'hidden',
+                                          position: 'relative',
                                           display: isCurrentAttachmentPdf
                                             ? { xs: 'none', print: 'block' }
                                             : (index === activePhotoIndex ? 'flex' : 'none'),
                                           justifyContent: 'center',
                                           alignItems: 'center',
                                           pageBreakInside: 'avoid',
-                                          breakInside: 'avoid'
+                                          breakInside: 'avoid',
+                                          mx: 'auto'
                                         }}
                                       >
                                         <img
                                           src={photoUrl}
+                                          data-index={index}
                                           alt={`Prescription Page ${index + 1}`}
                                           style={{
-                                            width: orientation === 'portrait' ? '100%' : 'auto',
-                                            height: orientation === 'portrait' ? 'auto' : '100%',
+                                            width: '100%',
+                                            height: 'auto',
                                             display: 'block',
-                                            clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none'
+                                            objectFit: 'contain',
+                                            clipPath: isCropped ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : 'none',
+                                            transform: isCropped ? getCropFillTransform(crop.left, crop.top, crop.right, crop.bottom) : 'none',
+                                            transformOrigin: 'top left'
                                           }}
                                         />
                                       </Box>
@@ -954,26 +1189,37 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       );
                     })()}
 
-                    {/* Order ID Badge (Once) */}
-                    {incFooter && (
-                      <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
-                        <Box sx={{ py: 0.8, px: 3, border: '1px solid #cbd5e1', borderRadius: 1.5, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.8, textTransform: 'uppercase' }}>
-                            ORDER ID : {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                    {/* Footer (Once) - approved 3-column format */}
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
+                      {/* LEFT: red small text */}
+                      <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
+                          *Orders can be submitted via the web portal
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
+                          no customer signature required.
+                        </Typography>
+                      </Box>
+                      {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
+                      {incFooter && (
+                        <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                            ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
                           </Typography>
                         </Box>
-                      </Box>
-                    )}
-                    {/* Signature section (Once) */}
-                    {incSig && (
-                      <Box sx={{ px: 3, pb: 2, pt: 1.5, borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', bgcolor: '#f8fafc' }}>
-                        <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Verified By DEO</Typography>
-                        <Box sx={{ textAlign: 'center' }}>
-                          <Box sx={{ borderBottom: '1px dashed #94a3b8', width: 90, mb: 0.5 }} />
-                          <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Signature & Stamp</Typography>
+                      )}
+                      {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
+                      {incSig && (
+                        <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+                          <Typography sx={{ fontSize: '0.7rem', color: '#1e293b', fontWeight: 800 }}>
+                            Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>
+                            Order Processing: Signature &amp; Stamp
+                          </Typography>
                         </Box>
-                      </Box>
-                    )}
+                      )}
+                    </Box>
                   </Box>
                 ) : (
                   <Box
@@ -997,43 +1243,60 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                     }}
                   >
 
-                    {/* Header section: Party & Order details */}
+                    {/* Header section: Party & Order details (approved 3-column format) */}
                     {incHeader && (
-                      <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 0.8 }}>
-                        <Typography sx={{ fontSize: '0.85rem', fontWeight: 800, color: '#0d47a1', textAlign: 'left' }}>
-                          {activeOrder.partyName}
-                        </Typography>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            Order ID: <span style={{ color: '#0f172a' }}>{procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}</span>
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            Date: <span style={{ color: '#0f172a' }}>{activeOrder.date} {activeOrder.time}</span>
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>
-                            MR: <span style={{ color: '#0f172a' }}>{activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})</span>
+                      <>
+                        <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+                          {/* LEFT: FROM / TO */}
+                          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'left' }}>
+                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#0f172a' }}>
+                              FROM, <span style={{ textTransform: 'uppercase' }}>{activeOrder.partyName}</span>
+                            </Typography>
+                            {partyAddress && (
+                              <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 600 }}>
+                                ({partyAddress})
+                              </Typography>
+                            )}
+                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#b71c1c' }}>
+                              TO, DR S C DEB HOMOEO RESEARCH LABORATORY PVT. LTD
+                            </Typography>
+                          </Box>
+                          {/* RIGHT: ASM / SENDING / PROCESSING */}
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              ASM: {activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              SENDING DATE & TIME: {activeOrder.date} {activeOrder.time}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
+                              PROCESSING DATE & TIME: {formatProcDateTime(procProcessedAt)}
+                            </Typography>
+                          </Box>
+                        </Box>
+                        {/* CENTER: Title */}
+                        <Box sx={{ py: 1.2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 1 }}>
+                            ORDER ITEM LIST
                           </Typography>
                         </Box>
-                      </Box>
+                      </>
                     )}
 
                     {/* Order Items Specification List Area */}
                     <Box sx={{ p: 3, flexGrow: 1, bgcolor: '#ffffff', overflowY: 'auto' }}>
-                      <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#1e293b', mb: 2, textTransform: 'uppercase', letterSpacing: 0.5, textAlign: 'left' }}>
-                        Order Items Specification List
-                      </Typography>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0' }}>
                         <thead>
                           <tr>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Sl.</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Category</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Item</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Remarks</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Power</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Potency</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>MT</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Pkg. Size</th>
                             <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'right', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Qty.</th>
+                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Remarks</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1043,39 +1306,49 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{idx + 1}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, color: '#1e293b', textAlign: 'left' }}>{item.category}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, textAlign: 'left' }}>{item.item || item.name || item.itemName || ''}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', color: '#64748b', textAlign: 'left' }}>{item.remarks}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.bio}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.dilution}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.mt}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 600, textAlign: 'left' }}>{item.packingSize || item.packing || '-'}</td>
                               <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'right', fontWeight: 800, color: '#dc2626' }}>{item.quantity || item.qty || '-'}</td>
+                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', color: '#64748b', textAlign: 'left' }}>{item.remarks}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </Box>
 
-                    {/* Order ID Badge (Inside Printable Area) */}
-                    {incFooter && (
-                      <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
-                        <Box sx={{ py: 0.8, px: 3, border: '1px solid #cbd5e1', borderRadius: 1.5, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.8, textTransform: 'uppercase' }}>
-                            ORDER ID : {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                    {/* Footer (Inside Printable Area) - approved 3-column format */}
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
+                      {/* LEFT: red small text */}
+                      <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
+                          *Orders can be submitted via the web portal
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
+                          no customer signature required.
+                        </Typography>
+                      </Box>
+                      {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
+                      {incFooter && (
+                        <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                            ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
                           </Typography>
                         </Box>
-                      </Box>
-                    )}
-
-                    {/* Signature section */}
-                    {incSig && (
-                      <Box sx={{ px: 3, pb: 2, pt: 1.5, borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', bgcolor: '#f8fafc' }}>
-                        <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Verified By DEO</Typography>
-                        <Box sx={{ textAlign: 'center' }}>
-                          <Box sx={{ borderBottom: '1px dashed #94a3b8', width: 90, mb: 0.5 }} />
-                          <Typography sx={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>Signature & Stamp</Typography>
+                      )}
+                      {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
+                      {incSig && (
+                        <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+                          <Typography sx={{ fontSize: '0.7rem', color: '#1e293b', fontWeight: 800 }}>
+                            Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>
+                            Order Processing: Signature &amp; Stamp
+                          </Typography>
                         </Box>
-                      </Box>
-                    )}
+                      )}
+                    </Box>
                   </Box>
                 )}
               </Box>
@@ -1279,8 +1552,8 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                 </Box>
               </Box>
 
-              {/* Crop Controls */}
-              {printType === 'attachment' && (
+              {/* Crop Controls — moved to the fullscreen view; crop set there applies here in print */}
+              {/* {printType === 'attachment' && (
                 <Box sx={{ textAlign: 'left', borderTop: '1px solid #e2e8f0', pt: 2 }}>
                   <FormControlLabel
                     control={<Checkbox size="small" checked={cropEnabled} onChange={(e) => setCropEnabled(e.target.checked)} />}
@@ -1319,7 +1592,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                     </Box>
                   )}
                 </Box>
-              )}
+              )} */}
               {/* Mini Preview Thumbnail */}
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', mb: 1 }}>
@@ -1338,7 +1611,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                             return isPdf ? (
                               <Typography sx={{ fontSize: '0.65rem', color: '#b71c1c', fontWeight: 800 }}>PDF</Typography>
                             ) : (
-                              <img src={currentPhoto} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none' }} />
+                              <img src={currentPhoto} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', clipPath: activeCrop.enabled ? `inset(${activeCrop.top}% ${activeCrop.right}% ${activeCrop.bottom}% ${activeCrop.left}%)` : 'none', transform: activeCrop.enabled ? getCropFillTransform(activeCrop.left, activeCrop.top, activeCrop.right, activeCrop.bottom) : 'none', transformOrigin: 'top left' }} />
                             );
                           })()
                         )
@@ -1456,6 +1729,8 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
               setProcOrderIdPart2(targetPart2);
               setIdGenerated(true);
               const generatedId = `${targetPart1}/${targetPart2}/${procOrderIdPart3}`;
+              const processedAt = new Date();
+              setProcProcessedAt(processedAt);
 
               try {
                 const response = await fetch(`${API_BASE_URL}/api/orders/${activeOrder.dbId || activeOrder.id}/status`, {
@@ -1463,7 +1738,8 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
                     orderNo: generatedId,
-                    status: 'approved'
+                    status: 'approved',
+                    processedAt
                   })
                 });
                 if (response.ok) {
@@ -1500,10 +1776,22 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
           </Button>
           <Button
             variant="outlined"
+            disabled={!activeOrder || activeOrder.status?.toLowerCase() === 'pending'}
             onClick={(e) => setPrintAnchorEl(e.currentTarget)}
             startIcon={<PrintIcon />}
             endIcon={<KeyboardArrowDownIcon />}
-            sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, height: 38, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}
+            sx={{
+              borderColor: '#cbd5e1',
+              color: '#475569',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+              borderRadius: 2.5,
+              textTransform: 'none',
+              px: 2,
+              height: 38,
+              '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' },
+              '&.Mui-disabled': { borderColor: '#e2e8f0', color: '#cbd5e1' }
+            }}
           >
             Print Order
           </Button>
@@ -1576,10 +1864,10 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                 </IconButton>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <IconButton size="small" onClick={() => setProcZoom(100)} sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', title: 'Reset zoom' }}>
+                <IconButton size="small" onClick={() => currentPhoto && setIsFullscreenOpen(true)} sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', title: 'View Fullscreen' }}>
                   <FullscreenIcon sx={{ fontSize: 16 }} />
                 </IconButton>
-                <IconButton
+                {/* <IconButton
                   size="small"
                   disabled={!currentPhoto}
                   onClick={handleDownloadAttachment}
@@ -1594,7 +1882,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   sx={{ bgcolor: 'white', border: '1px solid #e2e8f0', '&:disabled': { opacity: 0.5 } }}
                 >
                   <PrintIcon sx={{ fontSize: 16 }} />
-                </IconButton>
+                </IconButton> */}
               </Box>
             </Box>
             {/* Image Viewport */}
@@ -1644,7 +1932,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                     const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
                     return isPdf ? (
                       <iframe
-                        src={currentPhoto}
+                        src={pdfBlobUrl || currentPhoto}
                         title="Doctor Prescription PDF"
                         style={{
                           width: '100%',
@@ -1660,11 +1948,13 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                         style={{
                           width: '100%',
                           height: 'auto',
-                          transform: `scale(${procZoom / 100})`,
-                          transformOrigin: 'top center',
+                          transform: activeCrop.enabled
+                            ? `scale(${procZoom / 100}) ${getCropFillTransform(activeCrop.left, activeCrop.top, activeCrop.right, activeCrop.bottom)}`
+                            : `scale(${procZoom / 100})`,
+                          transformOrigin: 'top left',
                           transition: 'transform 0.2s ease-in-out',
                           objectFit: 'contain',
-                          clipPath: cropEnabled ? `inset(${cropTop}% ${cropRight}% ${cropBottom}% ${cropLeft}%)` : 'none'
+                          clipPath: activeCrop.enabled ? `inset(${activeCrop.top}% ${activeCrop.right}% ${activeCrop.bottom}% ${activeCrop.left}%)` : 'none'
                         }}
                       />
                     );
@@ -1801,6 +2091,14 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       {activeOrder.partyName}
                     </Typography>
                   </Box>
+                  {activeOrder.partyAddress && (
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+                      <Typography sx={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600, flexShrink: 0 }}>Party Address</Typography>
+                      <Typography sx={{ fontSize: '0.76rem', color: '#1e293b', fontWeight: 800, textAlign: 'right', wordBreak: 'break-word', maxWidth: '70%' }}>
+                        {activeOrder.partyAddress}
+                      </Typography>
+                    </Box>
+                  )}
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
                     <Typography sx={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600, flexShrink: 0 }}>Order Date</Typography>
                     <Typography sx={{ fontSize: '0.76rem', color: '#1e293b', fontWeight: 800, textAlign: 'right' }}>
@@ -1853,7 +2151,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                         ? activeOrder.orderNo.split('/')[0]
                         : getNextSequentialOrderNo();
                       setProcOrderIdPart1(targetPart1);
-                      setProcOrderIdPart2('20-05-2026');
+                      setProcOrderIdPart2(getTodayPart2());
                     }}
                     sx={{ bgcolor: '#f1f5f9', color: '#64748b' }}
                   >
@@ -1872,7 +2170,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
               {/* Left: Department checkboxes */}
               <Grid item xs={12} sm={7}>
                 <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e293b', mb: 1.5 }}>
-                  Department Wise Category (Select Applicable)
+                  Department Wise Category (Select Applicable) <span style={{ color: '#d32f2f' }}>*</span>
                 </Typography>
                 <Grid container spacing={1}>
                   <Grid item xs={6}>
@@ -1929,7 +2227,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
             {/* Row 3: Group Name - packing size item entry */}
             <Box>
               <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e293b', mb: 2 }}>
-                Group Name (Packing Size-wise Item Entry)
+                Group Name (Packing Size-wise Item Entry) <span style={{ color: '#d32f2f' }}>*</span>
               </Typography>
               <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', mb: 2.5 }}>
                 <Autocomplete
@@ -2088,6 +2386,14 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                 variant="contained"
                 fullWidth
                 onClick={async () => {
+                  if (!(procCatM || procCatD || procCatB || procCatDD)) {
+                    alert('Please select at least one Department Wise Category before approving the order.');
+                    return;
+                  }
+                  if (procGroups.length === 0) {
+                    alert('Please add at least one Group (Packing Size-wise Item Entry) before approving the order.');
+                    return;
+                  }
                   const finalId = idGenerated
                     ? `${procOrderIdPart1}/${procOrderIdPart2}/${procOrderIdPart3}`
                     : (activeOrder.orderNo || '');
@@ -2200,6 +2506,214 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
             Yes, Delete
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Fullscreen Image/PDF Viewer Modal */}
+      <Dialog
+        open={isFullscreenOpen}
+        onClose={() => setIsFullscreenOpen(false)}
+        maxWidth="lg"
+        fullWidth
+        fullScreen
+        PaperProps={{
+          sx: {
+            bgcolor: '#1a1a1a',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            flexDirection: 'column'
+          }
+        }}
+      >
+        <Box sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          p: 2,
+          bgcolor: '#0a0a0a',
+          borderBottom: '1px solid #e2e8f0',
+          gap: 2
+        }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography sx={{ fontWeight: 800, color: '#ffffff', fontSize: '1rem' }}>
+              Preview: {currentPhoto?.startsWith('data:application/pdf') || currentPhoto?.toLowerCase().includes('.pdf') || currentPhoto?.startsWith('data:octet-stream') ? 'PDF' : 'Image'}
+            </Typography>
+            {photoList.length > 1 && (
+              <Typography sx={{ color: '#94a3b8', fontSize: '0.85rem' }}>
+                ({activePhotoIndex + 1} of {photoList.length})
+              </Typography>
+            )}
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            {photoList.length > 1 && (
+              <>
+                <IconButton
+                  disabled={activePhotoIndex === 0}
+                  onClick={() => setActivePhotoIndex(prev => prev - 1)}
+                  sx={{ color: '#ffffff', '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' }, '&:disabled': { color: '#64748b' } }}
+                >
+                  <NavigateBeforeIcon />
+                </IconButton>
+                <IconButton
+                  disabled={activePhotoIndex === photoList.length - 1}
+                  onClick={() => setActivePhotoIndex(prev => prev + 1)}
+                  sx={{ color: '#ffffff', '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' }, '&:disabled': { color: '#64748b' } }}
+                >
+                  <NavigateNextIcon />
+                </IconButton>
+              </>
+            )}
+            <IconButton
+              onClick={() => setIsFullscreenOpen(false)}
+              sx={{ color: '#ffffff', '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' } }}
+            >
+              <CancelIcon />
+            </IconButton>
+          </Box>
+        </Box>
+
+        {/* Crop Controls */}
+        <Box sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          px: 2,
+          py: 1,
+          bgcolor: '#161616',
+          borderBottom: '1px solid #2a2a2a',
+          flexWrap: 'wrap'
+        }}>
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={activeCrop.enabled}
+                onChange={(e) => updateActiveCrop({ enabled: e.target.checked })}
+                sx={{ color: '#ffffff', '&.Mui-checked': { color: '#ffffff' } }}
+              />
+            }
+            label={<Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#ffffff' }}>Crop Image</Typography>}
+          />
+          {activeCrop.enabled && (
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={autoCropImage}
+                sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#fca5a5', borderColor: '#7f1d1d', textTransform: 'none' }}
+              >
+                Auto Crop Document
+              </Button>
+              {(() => {
+                const area = getCropArea();
+                return (
+                  <Grid container spacing={1} sx={{ maxWidth: 560 }}>
+                    {[
+                      ['Left', 'left', 0, Math.max(area.right - 1, 1)],
+                      ['Top', 'top', 0, Math.max(area.bottom - 1, 1)],
+                      ['Right', 'right', Math.min(area.left + 1, 99), 100],
+                      ['Bottom', 'bottom', Math.min(area.top + 1, 99), 100]
+                    ].map(([label, field, min, max]) => (
+                      <Grid item xs={6} key={field}>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#94a3b8' }}>{label}</Typography>
+                        <Slider
+                          size="small"
+                          value={Math.min(Math.max(area[field], min), max)}
+                          min={min}
+                          max={max}
+                          onChange={(_, value) => {
+                            const next = { ...area, [field]: value };
+                            setCropArea(next);
+                          }}
+                          sx={{ color: '#fca5a5' }}
+                        />
+                      </Grid>
+                    ))}
+                  </Grid>
+                );
+              })()}
+              <Button
+                size="small"
+                variant="text"
+                onClick={() => updateActiveCrop({ top: 0, right: 0, bottom: 0, left: 0 })}
+                sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#fca5a5', textTransform: 'none', p: 0, minHeight: 0, '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}
+              >
+                Reset Crop
+              </Button>
+            </>
+          )}
+        </Box>
+
+        <Box sx={{
+          flex: 1,
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          bgcolor: '#000000',
+          overflow: 'auto',
+          p: 2
+        }}>
+          {(() => {
+            const isPdf = currentPhoto?.startsWith('data:application/pdf') || currentPhoto?.toLowerCase().includes('.pdf') || currentPhoto?.startsWith('data:octet-stream');
+            if (isPdf) {
+              return (
+                <iframe
+                  src={pdfBlobUrl || currentPhoto}
+                  title="Doctor Prescription PDF Fullscreen"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    border: 'none',
+                    display: 'block'
+                  }}
+                />
+              );
+            }
+            if (!activeCrop.enabled) {
+              return (
+                <img
+                  src={currentPhoto}
+                  alt="Doctor Prescription Order Fullscreen"
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '100%',
+                    objectFit: 'contain',
+                    borderRadius: '4px'
+                  }}
+                />
+              );
+            }
+            const area = getCropArea();
+            return (
+              <Box
+                onPointerMove={moveCropArea}
+                onPointerUp={stopCropDrag}
+                onPointerCancel={stopCropDrag}
+                sx={{ position: 'relative', bgcolor: '#0f172a', borderRadius: 2, overflow: 'hidden', lineHeight: 0, touchAction: 'none', maxWidth: '100%' }}
+              >
+                <img
+                  src={currentPhoto}
+                  alt="Doctor Prescription Order Fullscreen"
+                  style={{ width: '100%', maxHeight: '60vh', objectFit: 'contain', opacity: 0.52, display: 'block' }}
+                />
+                <Box
+                  onPointerDown={startCropDrag}
+                  sx={{
+                    position: 'absolute',
+                    left: `${area.left}%`,
+                    top: `${area.top}%`,
+                    width: `${area.right - area.left}%`,
+                    height: `${area.bottom - area.top}%`,
+                    border: '2px solid #ffffff',
+                    boxShadow: '0 0 0 2000px rgba(0,0,0,0.25)',
+                    cursor: 'grab',
+                    touchAction: 'none',
+                    '&:active': { cursor: 'grabbing' }
+                  }}
+                />
+              </Box>
+            );
+          })()}
+        </Box>
       </Dialog>
     </Box>
   );

@@ -78,6 +78,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
   const [challanNo, setChallanNo] = useState('');
   const [challanDate, setChallanDate] = useState('');
   const [selectedParty, setSelectedParty] = useState('');
+  const [partyAddress, setPartyAddress] = useState('');
   const [selectedTerritory, setSelectedTerritory] = useState('');
   const [selectedRep, setSelectedRep] = useState('');
   const [transporter, setTransporter] = useState('');
@@ -138,6 +139,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     setChallanNo(challan.challanNo);
     setChallanDate(challan.date);
     setSelectedParty(challan.partyName);
+    setPartyAddress(challan.partyAddress || '');
     setSelectedTerritory(challan.territory || '');
     setSelectedRep(challan.mrName || '');
     setTransporter(challan.transporter || '');
@@ -182,6 +184,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     setChallanNo(`SCD/CHNO/${nextSeqStr}/${currentFY}`);
     setChallanDate(new Date().toISOString().split('T')[0]);
     setSelectedParty('');
+    setPartyAddress('');
     setSelectedTerritory('');
     setSelectedRep('');
     setTransporter('');
@@ -191,7 +194,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     setRemarks('');
     setOrdersAdded([]);
     setPatentAdded([]);
-    setPatentRows([{ itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
+    setPatentRows([{ selected: false, itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
   };
 
 
@@ -202,7 +205,11 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     id: '',
     date: '--',
     amount: '₹ 0.00',
-    status: '--'
+    status: '--',
+    partyName: '',
+    partyCode: '',
+    partyAddress: '',
+    asmName: ''
   });
 
   const [entryRows, setEntryRows] = useState([]);
@@ -273,11 +280,11 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
 
   // Patent input rows state
   const [patentRows, setPatentRows] = useState([
-    { itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }
+    { selected: false, itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }
   ]);
 
   const handleAddPatentRow = () => {
-    setPatentRows([...patentRows, { itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
+    setPatentRows([...patentRows, { selected: false, itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
   };
 
   const handleDeletePatentRow = (idx) => {
@@ -325,10 +332,22 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
   const totalPatentRowsCount = patentRows.filter(row => row.itemName.trim() !== '').length;
   const totalPatentRowsAmount = patentRows.reduce((sum, row) => sum + (parseInt(row.qty) || 0) * (parseFloat(row.rate) || 0), 0);
 
+  const selectedPatentCount = patentRows.filter(row => row.selected).length;
+  const allPatentRowsSelected = patentRows.length > 0 && patentRows.every(row => row.selected);
+
+  const handleToggleAllPatentRows = (checked) => {
+    setPatentRows(prevRows => prevRows.map(row => ({ ...row, selected: checked })));
+  };
+
   const handleAddToChallanPatent = () => {
-    const validRows = patentRows.filter(row => row.itemName.trim() !== '');
+    const selectedRows = patentRows.filter(row => row.selected);
+    if (selectedRows.length === 0) {
+      showNotification('No Rows Selected', 'Please select at least one row to add in challan.', 'info');
+      return;
+    }
+    const validRows = selectedRows.filter(row => row.itemName.trim() !== '');
     if (validRows.length === 0) {
-      showNotification('Validation Error', 'Please enter at least one valid item name.', 'info');
+      showNotification('Validation Error', 'Selected rows must have a valid item name.', 'info');
       return;
     }
     
@@ -348,7 +367,12 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     }));
     
     setPatentAdded([...patentAdded, ...newPatentItems]);
-    setPatentRows([{ itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
+    const remainingRows = patentRows.filter(row => !row.selected);
+    if (remainingRows.length === 0) {
+      setPatentRows([{ selected: false, itemName: '', packingSize: '', qty: 0, unit: 'Pcs', batchNo: '', mfgDate: '', rate: 0, remarks: '' }]);
+    } else {
+      setPatentRows(remainingRows);
+    }
   };
 
   // Handle printing challan in a clean isolated popup window to bypass flexbox/viewports limits
@@ -384,7 +408,6 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
         <td style="border: 1px solid #000000; padding: 6px 6px;">${item.batchNo}</td>
         <td style="text-align: center; border: 1px solid #000000; padding: 6px 4px;">${item.mfgDate}</td>
         <td style="text-align: right; border: 1px solid #000000; padding: 6px 6px;">${item.rate.toFixed(2)}</td>
-        <td style="text-align: right; border: 1px solid #000000; padding: 6px 6px;">${item.amount.toFixed(2)}</td>
         <td style="border: 1px solid #000000; padding: 6px 6px;">${item.remarks || '--'}</td>
       </tr>
     `).join('');
@@ -534,9 +557,8 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                   <th style="width: 5%; text-align: right;">Qty</th>
                   <th style="width: 6%; text-align: center;">Unit</th>
                   <th style="width: 9%;">Batch No.</th>
-                  <th style="width: 10%; text-align: center;">Mfg Date</th>
-                  <th style="width: 8%; text-align: right;">MRP(₹)</th>
-                  <th style="width: 9%; text-align: right;">Amount (₹)</th>
+                  <th style="width: 9%; text-align: center;">Mfg Date</th>
+                  <th style="width: 8%; text-align: right;">Rate(₹)</th>
                   <th style="width: 8%;">Remarks</th>
                 </tr>
               </thead>
@@ -583,39 +605,34 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
           return sum + (parseInt(item.qty) || 0) * (parseFloat(item.rate) || parseFloat(item.mrp) || 10.0);
         }, 0);
       }
-      
+
+      const matchedParty = matched.partyName ? dbParties.find(p => p.name.toUpperCase() === matched.partyName.toUpperCase()) : null;
+      let asmName = matched.mrName || '';
+      if (matched.mrName) {
+        const matchedMr = dbMrs.find(mr => {
+          const name = mr.user ? mr.user.name : mr.name;
+          return name && name.toUpperCase() === matched.mrName.toUpperCase();
+        });
+        if (matchedMr) {
+          asmName = `${matchedMr.user ? matchedMr.user.name : matchedMr.name} (${matchedMr.code})`;
+        }
+      }
+
       setSearchedOrder({
         found: true,
         id: matched.orderNo || matched.id,
         date: matched.date,
         amount: `₹ ${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         status: matched.status,
-        originalOrder: matched
+        originalOrder: matched,
+        partyName: matched.partyName || '',
+        partyCode: matched.partyCode || (matchedParty ? matchedParty.code : '') || '',
+        partyAddress: (matchedParty && matchedParty.address) || matched.partyAddress || '',
+        asmName
       });
-      
-      if (matched.partyName) {
-        setSelectedParty(matched.partyName.toUpperCase());
-        const matchedParty = dbParties.find(p => p.name.toUpperCase() === matched.partyName.toUpperCase());
-        if (matchedParty) {
-          setSelectedTerritory(matchedParty.district || matchedParty.area || 'PATNA');
-        } else {
-          setSelectedTerritory('PATNA');
-        }
-      }
-      if (matched.mrName) {
-        // Find matching MR in dbMrs and format as "NAME (CODE)"
-        const matchedMr = dbMrs.find(mr => {
-          const name = mr.user ? mr.user.name : mr.name;
-          return name && name.toUpperCase() === matched.mrName.toUpperCase();
-        });
-        if (matchedMr) {
-          const mrDisplayName = matchedMr.user ? matchedMr.user.name : matchedMr.name;
-          setSelectedRep(`${mrDisplayName} (${matchedMr.code})`);
-        } else {
-          setSelectedRep(matched.mrName);
-        }
-      }
-      
+
+      // NOTE: Party Name / ASM Name are intentionally NOT autofilled into Challan Details.
+
       // Populate entry rows from order groups
       const orderGroups = Array.isArray(matched.groups) ? matched.groups : [];
       if (orderGroups.length > 0) {
@@ -653,6 +670,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
           const packingSize = packSize || (matchedItem ? matchedItem.packSize : '');
 
           return {
+            selected: false,
             groupName,
             packingSize,
             qty: parseInt(g.count) || 0,
@@ -662,7 +680,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
         });
         setEntryRows(rows);
       } else {
-        setEntryRows([{ groupName: '', packingSize: '', qty: 0, unit: 'Box', remarks: '' }]);
+        setEntryRows([{ selected: false, groupName: '', packingSize: '', qty: 0, unit: 'Box', remarks: '' }]);
       }
       
     } else {
@@ -679,7 +697,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
 
   // Add more item rows
   const handleAddEntryRow = () => {
-    setEntryRows([...entryRows, { groupName: '', groupNameInput: '', packingSize: '', packingSizeInput: '', qty: 0, unit: 'Box', remarks: '' }]);
+    setEntryRows([...entryRows, { selected: false, groupName: '', groupNameInput: '', packingSize: '', packingSizeInput: '', qty: 0, unit: 'Box', remarks: '' }]);
   };
 
   // Delete item row
@@ -702,6 +720,13 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     );
   };
 
+  const selectedEntryCount = entryRows.filter(row => row.selected).length;
+  const allEntryRowsSelected = entryRows.length > 0 && entryRows.every(row => row.selected);
+
+  const handleToggleAllEntryRows = (checked) => {
+    setEntryRows(prevRows => prevRows.map(row => ({ ...row, selected: checked })));
+  };
+
   // Add single item row from form to challan table
   const handlePutRowInChallan = (idx) => {
     const row = entryRows[idx];
@@ -720,6 +745,33 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
     
     setOrdersAdded([...ordersAdded, newItem]);
     setEntryRows(entryRows.filter((_, i) => i !== idx));
+  };
+
+  // Add selected item rows from form to challan table
+  const handlePutSelectedRowsInChallan = () => {
+    if (!searchedOrder.found) return;
+
+    const rowsToAdd = entryRows.filter(row => row.selected);
+    if (rowsToAdd.length === 0) {
+      showNotification('No Rows Selected', 'Please select at least one group row to add in challan.', 'info');
+      return;
+    }
+
+    const startSno = ordersAdded.length + 1;
+    const newItems = rowsToAdd.map((row, idx) => ({
+      sno: startSno + idx,
+      orderId: searchedOrder.id || '',
+      partyName: selectedParty,
+      mrName: selectedRep,
+      groupName: row.groupName,
+      packingSize: row.packingSize,
+      qty: parseInt(row.qty) || 0,
+      unit: row.unit,
+      remarks: row.remarks || '--'
+    }));
+
+    setOrdersAdded([...ordersAdded, ...newItems]);
+    setEntryRows(entryRows.filter(row => !row.selected));
   };
 
   // Delete item from added list
@@ -802,6 +854,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
       challanNo,
       date: challanDate,
       partyName: selectedParty,
+      partyAddress,
       territory: selectedTerritory,
       mrName: selectedRep,
       transporter,
@@ -871,6 +924,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
       challanNo,
       date: challanDate,
       partyName: selectedParty,
+      partyAddress,
       territory: selectedTerritory,
       mrName: selectedRep,
       transporter,
@@ -1145,18 +1199,40 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
         }
         .entry-row-header {
           display: grid;
-          grid-template-columns: 3.5fr 2fr 1fr 1.5fr 2.5fr 1.2fr;
+          grid-template-columns: 0.7fr 3.5fr 2fr 1fr 1.5fr 2.5fr 1.2fr;
           gap: 10px;
           font-size: 0.62rem;
           font-weight: 700;
           color: #64748b;
           text-transform: uppercase;
+          align-items: center;
         }
         .entry-row-item {
           display: grid;
-          grid-template-columns: 3.5fr 2fr 1fr 1.5fr 2.5fr 1.2fr;
+          grid-template-columns: 0.7fr 3.5fr 2fr 1fr 1.5fr 2.5fr 1.2fr;
           gap: 10px;
           align-items: center;
+        }
+        .checkbox-select-all {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          cursor: pointer;
+          font-size: 0.62rem;
+          font-weight: 700;
+          color: #64748b;
+          text-transform: uppercase;
+          white-space: nowrap;
+        }
+        .checkbox-cell {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .checkbox-input {
+          cursor: pointer;
+          accent-color: #0d47a1;
+          transform: scale(1.1);
         }
         .radio-box-group {
           display: flex;
@@ -1429,6 +1505,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                   setSelectedParty(val);
                   const matchedParty = dbParties.find(p => p.name === val);
                   if (matchedParty) {
+                    setPartyAddress(matchedParty.address || '');
                     setSelectedTerritory(matchedParty.district || matchedParty.area || 'PATNA');
                     if (matchedParty.mrName) {
                       const matchedMr = dbMrs.find(mr => (mr.user ? mr.user.name : mr.name).toUpperCase() === matchedParty.mrName.toUpperCase());
@@ -1447,6 +1524,13 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                 ))}
               </select>
             </div>
+            <div className="form-group">
+              <label className="form-label">Party Address</label>
+              <input type="text" className="form-control" placeholder="Enter party address" value={partyAddress} onChange={e => setPartyAddress(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="form-grid-2-fields">
             <div className="form-group">
               <label className="form-label">Territory</label>
               <select className="form-control" value={selectedTerritory} onChange={e => setSelectedTerritory(e.target.value)}>
@@ -1553,11 +1637,28 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                 </div>
               </div>
 
+              {searchedOrder.found && (
+                <div className="search-info-pill" style={{ marginTop: '10px' }}>
+                  <span>Party Name: <b>{searchedOrder.partyCode ? `${searchedOrder.partyName} (${searchedOrder.partyCode})` : searchedOrder.partyName}</b></span>
+                  <span>ASM Name: <b>{searchedOrder.asmName || '--'}</b></span>
+                  <span>Party Address: <b>{searchedOrder.partyAddress || '--'}</b></span>
+                </div>
+              )}
+
               {/* Order Entry table list */}
               <div className="form-group" style={{ gap: '12px', marginTop: '12px' }}>
                 <label className="form-label">Order Entry (Multiple Group & Packing Size)</label>
                 <div className="entry-rows-container">
                   <div className="entry-row-header">
+                    <label className="checkbox-select-all">
+                      <input
+                        type="checkbox"
+                        className="checkbox-input"
+                        checked={allEntryRowsSelected}
+                        onChange={(e) => handleToggleAllEntryRows(e.target.checked)}
+                      />
+                      Select All
+                    </label>
                     <div>Group Name<span className="required-star">*</span></div>
                     <div>Packing Size<span className="required-star">*</span></div>
                     <div>Quantity<span className="required-star">*</span></div>
@@ -1568,6 +1669,14 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
 
                   {entryRows.map((row, idx) => (
                     <div className="entry-row-item" key={idx}>
+                      <div className="checkbox-cell">
+                        <input
+                          type="checkbox"
+                          className="checkbox-input"
+                          checked={!!row.selected}
+                          onChange={(e) => handleUpdateRowValue(idx, 'selected', e.target.checked)}
+                        />
+                      </div>
                       <Autocomplete
                         size="small"
                         options={dbGroupItems.map(g => g.name)}
@@ -1747,6 +1856,15 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                   <table className="challan-table" style={{ width: '100%' }}>
                     <thead>
                       <tr>
+                        <th style={{ width: '4%', textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            className="checkbox-input"
+                            title="Select All"
+                            checked={allPatentRowsSelected}
+                            onChange={(e) => handleToggleAllPatentRows(e.target.checked)}
+                          />
+                        </th>
                         <th style={{ width: '4%' }}>S.No.</th>
                         <th style={{ width: '20%' }}>Item Name<span className="required-star">*</span></th>
                         <th style={{ width: '12%' }}>Packing Size<span className="required-star">*</span></th>
@@ -1755,16 +1873,22 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                         <th style={{ width: '10%' }}>Batch No.</th>
                         <th style={{ width: '10%' }}>Mfg Date<span className="required-star">*</span></th>
                         <th style={{ width: '10%' }}>Rate (₹)<span className="required-star">*</span></th>
-                        <th style={{ width: '10%' }}>Amount (₹)</th>
                         <th style={{ width: '12%' }}>Remarks</th>
                         <th style={{ width: '4%', textAlign: 'center' }}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {patentRows.map((row, idx) => {
-                        const rowAmount = (parseInt(row.qty) || 0) * (parseFloat(row.rate) || 0);
                         return (
                           <tr key={idx}>
+                            <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                              <input
+                                type="checkbox"
+                                className="checkbox-input"
+                                checked={!!row.selected}
+                                onChange={(e) => handleUpdatePatentRowValue(idx, 'selected', e.target.checked)}
+                              />
+                            </td>
                             <td>{idx + 1}</td>
                             <td style={{ minWidth: '220px' }}>
                               <Autocomplete
@@ -1909,9 +2033,6 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                                 style={{ height: '28px', padding: '2px 6px' }}
                               />
                             </td>
-                            <td style={{ fontWeight: 800, color: '#16a34a', verticalAlign: 'middle' }}>
-                              ₹ {rowAmount.toFixed(2)}
-                            </td>
                             <td>
                               <input 
                                 type="text" 
@@ -1938,11 +2059,19 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                   </div>
                   <div style={{ display: 'flex', gap: '24px', fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
                     <span>Total Patent Items: <b>{totalPatentRowsCount}</b></span>
-                    <span style={{ color: '#16a34a' }}>Patent Items Amount (₹) : <b>{totalPatentRowsAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
                   </div>
                 </div>
               </div>
             </>
+          )}
+
+          {activeChallanTab === 'orders' && (
+            <button 
+              className="btn-solid-action btn-card-action" 
+              onClick={handlePutSelectedRowsInChallan}
+            >
+              Add To Challan{selectedEntryCount > 0 ? ` (${selectedEntryCount} Selected)` : ''}
+            </button>
           )}
 
           {activeChallanTab === 'patent' && (
@@ -1950,7 +2079,7 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
               className="btn-solid-action btn-card-action" 
               onClick={handleAddToChallanPatent}
             >
-              Add To Challan
+              Add To Challan{selectedPatentCount > 0 ? ` (${selectedPatentCount} Selected)` : ''}
             </button>
           )}
         </div>
@@ -2023,7 +2152,6 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                   <th>Batch No.</th>
                   <th>Mfg Date</th>
                   <th>Rate (₹)</th>
-                  <th>Amount (₹)</th>
                   <th>Remarks</th>
                   <th style={{ textAlign: 'center' }}>Action</th>
                 </tr>
@@ -2040,7 +2168,6 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
                     <td>{item.batchNo}</td>
                     <td>{item.mfgDate}</td>
                     <td>{item.rate.toFixed(2)}</td>
-                    <td>{item.amount.toFixed(2)}</td>
                     <td>{item.remarks || '--'}</td>
                     <td style={{ textAlign: 'center' }}>
                       <button className="btn-icon-delete" onClick={() => handleDeletePatentItem(item.sno)}><TrashIcon /></button>
@@ -2052,7 +2179,6 @@ const ChallanEntry = ({ challans = [], setChallans, editingChallan, setEditingCh
 
             <div className="table-totals-footer">
               <span>Total Patent Items: <b>{totalPatentItems}</b></span>
-              <span style={{ color: '#16a34a' }}>Patent Items Amount: <b>₹ {patentAdded.reduce((sum, item) => sum + item.amount, 0).toFixed(2)}</b></span>
             </div>
           </div>
         </div>
