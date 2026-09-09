@@ -127,9 +127,9 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
     }
   }
 
-  // Form State variables
   const [partyType, setPartyType] = useState(editingParty?.partyType || 'Shop');
   const [partyName, setPartyName] = useState(editingParty?.name || '');
+  const [partyName2, setPartyName2] = useState(editingParty?.name2 || '');
   const [ownedName, setOwnedName] = useState(editingParty?.ownedName || '');
   
   const [address, setAddress] = useState(initialAddress || editingParty?.address || '');
@@ -210,6 +210,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
   const handleReset = () => {
     setPartyType(editingParty?.partyType || 'Shop');
     setPartyName(editingParty?.name || '');
+    setPartyName2(editingParty?.name2 || '');
     setOwnedName(editingParty?.ownedName || '');
     setAddress(initialAddress || editingParty?.address || '');
     setPinCode(initialPinCode || '');
@@ -238,23 +239,11 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
 
     // Validation
     if (!partyName.trim()) {
-      alert('Party Name is required.');
+      alert('Party Name 1 is required.');
       return;
     }
-    if (!address.trim()) {
-      alert('Address is required.');
-      return;
-    }
-    if (!pinCode.trim()) {
-      alert('Pin Code is required.');
-      return;
-    }
-    if (!district.trim()) {
-      alert('District is required.');
-      return;
-    }
-    if (!stateName.trim()) {
-      alert('State is required.');
+    if (!partyName2.trim()) {
+      alert('Party Name 2 is required.');
       return;
     }
     if (mobile1.trim()) {
@@ -291,16 +280,25 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
       alert('Under MR Name is required.');
       return;
     }
+
+    const addressParts = [];
+    if (address.trim()) addressParts.push(address.trim());
+    if (district.trim()) addressParts.push(district.trim());
+    if (stateName.trim()) addressParts.push(stateName.trim());
+    const mainAddr = addressParts.join(', ');
+    const fullAddress = pinCode.trim() ? `${mainAddr}${mainAddr ? ' - ' : ''}${pinCode.trim()}` : mainAddr;
+
     const newParty = {
       ...editingParty,
       name: partyName.toUpperCase(),
+      name2: partyName2.trim() ? partyName2.toUpperCase() : '',
       code: editingParty?.code || 'P' + Math.floor(1000 + Math.random() * 9000),
-      address: `${address}, ${district}, ${stateName} - ${pinCode}`,
+      address: fullAddress || '--',
       country: country || 'India',
-      state: stateName,
-      district: district,
-      pinCode: pinCode,
-      area: district,
+      state: stateName || '--',
+      district: district || '--',
+      pinCode: pinCode || '--',
+      area: district || '--',
       phone: mobile1,
       phone2: mobile2 || '--',
       email: emailId || '--',
@@ -800,13 +798,24 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Party Name<span className="required-star">*</span></label>
+              <label className="form-label">Party Name 1<span className="required-star">*</span></label>
               <input 
                 type="text" 
                 className="form-input" 
-                placeholder="Enter Party Name" 
+                placeholder="Enter Party Name 1" 
                 value={partyName} 
                 onChange={e => setPartyName(e.target.value)} 
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Party Name 2<span className="required-star">*</span></label>
+              <input 
+                type="text" 
+                className="form-input" 
+                placeholder="Enter Party Name 2" 
+                value={partyName2} 
+                onChange={e => setPartyName2(e.target.value)} 
               />
             </div>
 
@@ -831,7 +840,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
           </div>
           <div className="fields-grid-4">
             <div className="form-group form-group-full">
-              <label className="form-label">Address<span className="required-star">*</span></label>
+              <label className="form-label">Address</label>
               <textarea 
                 className="form-textarea" 
                 placeholder="Enter Complete Address" 
@@ -841,7 +850,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
             </div>
             
             <div className="form-group">
-              <label className="form-label">Pin Code<span className="required-star">*</span></label>
+              <label className="form-label">Pin Code</label>
               <input 
                 type="text" 
                 className="form-input" 
@@ -852,7 +861,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">District<span className="required-star">*</span></label>
+              <label className="form-label">District</label>
               <select className="form-select" value={district} onChange={e => setDistrict(e.target.value)}>
                 <option value="">Select District</option>
                 {districtsList.map(d => (
@@ -862,7 +871,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">State<span className="required-star">*</span></label>
+              <label className="form-label">State</label>
               <select className="form-select" value={stateName} onChange={e => handleStateChange(e.target.value)}>
                 <option value="">Select State</option>
                 {statesList.map(s => (
@@ -872,7 +881,7 @@ const AddParty = ({ editingParty, mrs = [], onSave, onCancel }) => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Country<span className="required-star">*</span></label>
+              <label className="form-label">Country</label>
               <select className="form-select" value="India" disabled style={{ backgroundColor: '#f1f5f9', cursor: 'not-allowed' }}>
                 <option value="India">India</option>
               </select>

@@ -634,6 +634,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
             <td colspan="7" style="border: 1px solid #cbd5e1; padding: 10px 15px 14px 40px; background-color: #fcfcfc;">
       `;
 
+      /*
       if (itemsList.length > 0) {
         rowsHtml += `
           <div style="margin-bottom: 8px;">
@@ -665,6 +666,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
           </div>
         `;
       }
+      */
 
       if (!isPending && groupsList.length > 0) {
         rowsHtml += `
@@ -888,6 +890,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
         `;
       }
 
+      /*
       // Item Headers
       rowsHtml += `
         <tr style="height: 26px; background-color: #0d47a1; color: #ffffff; font-weight: bold; text-align: left;">
@@ -913,6 +916,7 @@ const Reports = ({ activeSubmenu, onTabChange }) => {
           </tr>
         `;
       });
+      */
 
       // Group packaging list (only if not pending)
       if (!isPending && groupsList.length > 0) {

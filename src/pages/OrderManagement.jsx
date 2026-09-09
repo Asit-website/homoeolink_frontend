@@ -58,6 +58,8 @@ import Payments from './Payments';
 import ChallanReport from './ChallanReport';
 import DispatchReport from './DispatchReport';
 import PaymentReport from './PaymentReport';
+import DispatchSection from './DispatchSection';
+import MyDispatchedDetails from './MyDispatchedDetails';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -153,6 +155,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     if (pathname.includes('/select-party-for-payment')) return 'select_party_for_payment';
     if (pathname.includes('/select-mr-for-order')) return 'select_mr_for_order';
     if (pathname.includes('/select-party-for-order')) return 'select_party_for_order';
+    if (pathname.includes('/my-dispatched-details')) return 'my_dispatched_details';
     return 'order_management';
   };
   const activeMenu = getMenuFromPath(location.pathname);
@@ -194,7 +197,9 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       select_mr_for_payment: '/deo/select-mr-for-payment',
       select_party_for_payment: '/deo/select-party-for-payment',
       select_mr_for_order: '/deo/select-mr-for-order',
-      select_party_for_order: '/deo/select-party-for-order'
+      select_party_for_order: '/deo/select-party-for-order',
+      dispatch_section: '/deo/order-management',
+      my_dispatched_details: '/deo/my-dispatched-details'
     };
     navigate(pathMap[tabId] || '/deo/order-management');
   };
@@ -211,6 +216,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [dispatchSectionOrder, setDispatchSectionOrder] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [headerPhotoUrl, setHeaderPhotoUrl] = useState(userPhotoUrl || '');
 
@@ -478,10 +484,8 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const sidebarWidth = sidebarCollapsed ? 70 : 250; // Match MR sidebar width
 
-  // Helper: start Place New Order flow
-  // Admin/Master Admin/Order Processing → MR picker first, others → party list directly
   const handlePlaceNewOrder = () => {
-    if (userRole === 'master_admin' || userRole === 'admin' || userRole === 'order_processing') {
+    if (userRole === 'master_admin' || userRole === 'admin' || userRole === 'order_processing' || userRole === 'deo' || userRole === 'digital_user') {
       setSelectedMrForOrder(null);
       navigateMenu('select_mr_for_order');
     } else {
@@ -721,6 +725,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
         `;
       }
 
+      /*
       // Item Headers
       rowsHtml += `
         <tr style="height: 26px; background-color: #0d47a1; color: #ffffff; font-weight: bold; text-align: left;">
@@ -746,6 +751,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           </tr>
         `;
       });
+      */
 
       // Group packaging list (only if not pending)
       if (!isPending && groupsList.length > 0) {
@@ -915,6 +921,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           rowsHtml += `<div style="margin-bottom: 8px; font-size: 8pt;"><span style="font-weight: 700; color: #475569; text-transform: uppercase;">Attachments: </span>${linksHtml}</div>`;
         }
 
+        /*
         // Items sub-table
         if (itemsList.length > 0) {
           rowsHtml += `
@@ -947,6 +954,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
             </div>
           `;
         }
+        */
 
         // Groups sub-table
         if (!isPending && groupsList.length > 0) {
@@ -1246,7 +1254,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
             !partyDetails ? (
               // No party selected (e.g. after page refresh) — send back to party/MR selector
               (() => {
-                const isAdminRole = userRole === 'master_admin' || userRole === 'admin' || userRole === 'order_processing' || userRole === 'deo';
+                const isAdminRole = userRole === 'master_admin' || userRole === 'admin' || userRole === 'order_processing' || userRole === 'deo' || userRole === 'digital_user';
                 if (isAdminRole) {
                   navigateMenu('select_mr_for_order');
                 } else {
@@ -1266,6 +1274,8 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           ) : activeMenu === 'party_customer' ? (
             <PartyList 
               parties={parties}
+              mrs={mrs}
+              fetchParties={fetchParties}
               mrName={userName || userId}
               userRole={userRole === 'master_admin' ? 'Master Admin' : userRole === 'admin' ? 'Admin' : userRole === 'deo' ? 'Admin' : userRole}
               mrCode="ADMIN01"
@@ -1711,6 +1721,28 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                 navigateMenu('user_list');
               }}
             />
+          ) : (activeMenu === 'order_management' && dispatchSectionOrder && userRole === 'digital_user') ? (
+            <DispatchSection
+              order={dispatchSectionOrder}
+              parties={parties}
+              mrs={mrs}
+              userName={userName}
+              userId={userId}
+              userRole={userRole}
+              onBack={() => {
+                setDispatchSectionOrder(null);
+                fetchOrders();
+              }}
+            />
+          ) : activeMenu === 'my_dispatched_details' ? (
+            <MyDispatchedDetails
+              orders={orders}
+              parties={parties}
+              mrs={mrs}
+              userName={userName}
+              userId={userId}
+              userRole={userRole}
+            />
           ) : activeMenu === 'order_processing' ? (
             <OrderProcessing 
               selectedOrder={selectedOrder}
@@ -2116,6 +2148,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                         <MenuItem value="Pending">Pending</MenuItem>
                         <MenuItem value="Approved">Approved</MenuItem>
                         <MenuItem value="Dispatched from Lab">Dispatched from Lab</MenuItem>
+                        <MenuItem value="Dispatched from Company">Dispatched from Company</MenuItem>
                         <MenuItem value="Cancelled">Cancelled</MenuItem>
                       </Select>
                       <Button 
@@ -2297,7 +2330,9 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                         { step: 'Dispatched from Lab', desc: '', done: ['Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status) },
                         { step: 'Dispatched from Company', desc: '', done: selectedOrder.status === 'Dispatched from Company' },
                       ].map((step, idx) => {
-                        const isClickable = step.step === 'Dispatched from Lab' && selectedOrder.status === 'Dispatched from Lab';
+                        const isClickable = 
+                          (step.step === 'Dispatched from Lab' && (selectedOrder.status === 'Dispatched from Lab' || selectedOrder.status === 'Dispatched from Company')) ||
+                          (step.step === 'Dispatched from Company' && selectedOrder.status === 'Dispatched from Company');
                         return (
                           <Box
                             key={step.step}
@@ -2360,11 +2395,18 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
               {/* Section A: Title + Action Buttons Row */}
               <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 4.5 }}>
                 <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 900, color: '#1e293b', letterSpacing: -0.3 }}>
-                    Order Management
+                  <Typography variant="h5" sx={{ fontWeight: 900, color: '#1e293b', letterSpacing: -0.3, display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {userRole === 'digital_user' ? (
+                      <>
+                        <Box component="span" sx={{ color: '#ef4444' }}>🚚</Box>
+                        {' DISPATCH SECTION'}
+                      </>
+                    ) : 'Order Management'}
                   </Typography>
                   <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 500, mt: 0.5 }}>
-                    View, track and manage all orders submitted by Medical Representatives
+                    {userRole === 'digital_user'
+                      ? 'View and dispatch orders with generated Order IDs'
+                      : 'View, track and manage all orders submitted by Medical Representatives'}
                   </Typography>
                 </Box>
 
@@ -2568,6 +2610,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                       <MenuItem value="Pending">Pending</MenuItem>
                       <MenuItem value="Approved">Approved</MenuItem>
                       <MenuItem value="Dispatched from Lab">Dispatched from Lab</MenuItem>
+                      <MenuItem value="Dispatched from Company">Dispatched from Company</MenuItem>
                       <MenuItem value="Cancelled">Cancelled</MenuItem>
                     </Select>
 
@@ -2689,27 +2732,46 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                             </TableCell>
                             <TableCell align="center">
                               <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.5 }}>
-                                <IconButton 
-                                  size="small" 
-                                  onClick={() => {
-                                    setSelectedOrder(order);
-                                    setTrackingPanelOpen(true);
-                                    navigateMenu('tracking_orders');
-                                  }}
-                                  sx={{ color: '#64748b', '&:hover': { color: '#0f172a', bgcolor: '#f1f5f9' } }}
-                                >
-                                  <VisibilityIcon sx={{ fontSize: 16 }} />
-                                </IconButton>
-                                <IconButton 
-                                  size="small" 
-                                  onClick={() => {
-                                    setSelectedOrder(order);
-                                    navigateMenu('order_processing');
-                                  }}
-                                  sx={{ color: '#64748b', '&:hover': { color: '#0f172a', bgcolor: '#f1f5f9' } }}
-                                >
-                                  <EditIcon sx={{ fontSize: 16 }} />
-                                </IconButton>
+                                {userRole !== 'digital_user' && (
+                                  <IconButton 
+                                    size="small" 
+                                    onClick={() => {
+                                      setSelectedOrder(order);
+                                      setTrackingPanelOpen(true);
+                                      navigateMenu('tracking_orders');
+                                    }}
+                                    sx={{ color: '#64748b', '&:hover': { color: '#0f172a', bgcolor: '#f1f5f9' } }}
+                                  >
+                                    <VisibilityIcon sx={{ fontSize: 16 }} />
+                                  </IconButton>
+                                )}
+                                {(() => {
+                                  const isDisabled = (userRole === 'digital_user' && !order.orderNo);
+                                  return (
+                                    <IconButton 
+                                      size="small" 
+                                      onClick={() => {
+                                        if (userRole === 'digital_user') {
+                                          setDispatchSectionOrder(order);
+                                          navigateMenu('dispatch_section');
+                                        } else {
+                                          setSelectedOrder(order);
+                                          navigateMenu('order_processing');
+                                        }
+                                      }}
+                                      disabled={isDisabled}
+                                      sx={{ 
+                                        color: isDisabled ? '#cbd5e1' : '#64748b', 
+                                        '&:hover': { 
+                                          color: isDisabled ? '#cbd5e1' : '#0f172a', 
+                                          bgcolor: isDisabled ? 'transparent' : '#f1f5f9' 
+                                        } 
+                                      }}
+                                    >
+                                      <EditIcon sx={{ fontSize: 16 }} />
+                                    </IconButton>
+                                  );
+                                })()}
                                 <IconButton 
                                   size="small" 
                                   onClick={(e) => handleOrderActionClick(e, order)}
@@ -2905,12 +2967,27 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
         </DialogTitle>
         <Divider />
         <DialogContent sx={{ pt: 2 }}>
-          {selectedOrder && getGroupsList(selectedOrder).length > 0 ? (
+          {selectedOrder && getGroupsList(selectedOrder).filter(g => g.dispatched === true || (g.challanNo && String(g.challanNo).trim() !== '')).length > 0 ? (
             <Box>
-              {getGroupsList(selectedOrder).map((group, idx) => (
+              {getGroupsList(selectedOrder).filter(g => g.dispatched === true || (g.challanNo && String(g.challanNo).trim() !== '')).map((group, idx) => (
                 <Box key={group.id || idx} sx={{ p: 1.5, bgcolor: idx % 2 === 0 ? '#f8fafc' : '#ffffff', borderRadius: 1.5, mb: 1, border: '1px solid #e2e8f0' }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-                    <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                      <Chip
+                        label={group.dispatched ? "Dispatched from Company" : "Dispatched from Lab"}
+                        size="small"
+                        sx={{
+                          fontSize: '0.62rem',
+                          fontWeight: 700,
+                          height: 18,
+                          borderRadius: '4px',
+                          bgcolor: group.dispatched ? '#f0fdf4' : '#eff6ff',
+                          color: group.dispatched ? '#15803d' : '#2563eb',
+                          border: group.dispatched ? '1px solid #dcfce7' : '1px solid #dbeafe'
+                        }}
+                      />
+                    </Box>
                     <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b' }}>{group.size || '--'}</Typography>
                   </Box>
                   <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>

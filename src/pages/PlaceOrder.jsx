@@ -353,7 +353,17 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   // inputs on one row opens only ONE extra row below it.
   const ensureTrailingEmptyRow = (rows, defaultCategory = '') => {
     const last = rows[rows.length - 1];
-    const lastFilled = last && (last.categoryChosen || last.item || last.bio || last.dilution || last.mt || last.packing || (parseInt(last.quantity) || 0) > 0 || last.remarks);
+    const isMtUserFilled = last && last.mt && last.mt !== 'Q';
+    const lastFilled = last && (
+      last.categoryChosen ||
+      last.item ||
+      last.bio ||
+      last.dilution ||
+      isMtUserFilled ||
+      last.packing ||
+      (parseInt(last.quantity) || 0) > 0 ||
+      last.remarks
+    );
     if (lastFilled) {
       const newId = rows.length > 0 ? Math.max(...rows.map(r => r.id)) + 1 : 1;
       return [...rows, { id: newId, item: '', category: defaultCategory, categoryChosen: false, bio: '', dilution: '', mt: defaultCategory === 'MT' ? 'Q' : '', packing: '', quantity: 0, remarks: '' }];

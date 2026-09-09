@@ -391,162 +391,223 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     document.body.removeChild(link);
   };
   const handleDownloadPrintPDF = () => {
-    if (!window.html2pdf) {
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-      script.onload = () => {
-        generatePDF();
-      };
-      document.body.appendChild(script);
-    } else {
-      generatePDF();
-    }
+    const loadScript = (src) => {
+      return new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = resolve;
+        document.body.appendChild(script);
+      });
+    };
 
-    function generatePDF() {
+    const runPdfGeneration = async () => {
+      if (!window.html2canvas) {
+        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      }
+      if (!window.html2pdf) {
+        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js');
+      }
+      generatePDF();
+    };
+
+    runPdfGeneration();
+
+    async function generatePDF() {
       const element = document.getElementById('printable-area');
       if (!element) return;
 
-      const originalStyle = element.getAttribute('style');
-      
-      const printPages = element.querySelectorAll('.print-page');
-      const originalPrintPageStyles = [];
-      printPages.forEach((page, i) => {
-        originalPrintPageStyles[i] = page.getAttribute('style');
-        page.style.setProperty('aspect-ratio', 'auto', 'important');
-        page.style.setProperty('overflow', 'visible', 'important');
-        page.style.setProperty('display', 'block', 'important');
-        page.style.setProperty('height', 'auto', 'important');
-        page.style.setProperty('max-height', 'none', 'important');
-      });
+      const outerTable = element.querySelector('.print-layout-table');
+      if (!outerTable) return;
 
-      const containers = element.querySelectorAll('.print-images-container');
-      const originalContainerStyles = [];
-      containers.forEach((c, i) => {
-        originalContainerStyles[i] = c.getAttribute('style');
-        c.style.overflow = 'visible';
-        c.style.maxHeight = 'none';
-        c.style.height = 'auto';
-        c.style.padding = '0';
-      });
+      const headerEl = outerTable.querySelector('thead');
+      const footerEl = outerTable.querySelector('tfoot');
+      if (!headerEl || !footerEl) return;
 
-      const screenPdfs = element.querySelectorAll('.print-screen-only-pdf');
-      const originalScreenPdfStyles = [];
-      screenPdfs.forEach((s, i) => {
-        originalScreenPdfStyles[i] = s.getAttribute('style');
-        s.style.display = 'none';
-      });
+      try {
+        const html2canvas = window.html2canvas;
+        const originalStyle = element.getAttribute('style');
 
-      const printImages = element.querySelectorAll('.print-image-item');
-      const originalPrintImagesStyles = [];
-      printImages.forEach((img, i) => {
-        originalPrintImagesStyles[i] = img.getAttribute('style');
-        img.style.setProperty('display', 'block', 'important');
-        img.style.setProperty('visibility', 'visible', 'important');
-        if (!activeCrop.enabled) {
+        // 1. Force print layout styles temporarily to show all items/photos on print
+        const printPages = element.querySelectorAll('.print-page');
+        const origPageStyles = [];
+        printPages.forEach((page, i) => {
+          origPageStyles[i] = page.getAttribute('style');
+          page.style.setProperty('aspect-ratio', 'auto', 'important');
+          page.style.setProperty('overflow', 'visible', 'important');
+          page.style.setProperty('display', 'block', 'important');
+          page.style.setProperty('height', 'auto', 'important');
+          page.style.setProperty('max-height', 'none', 'important');
+          page.style.setProperty('border', 'none', 'important');
+          page.style.setProperty('box-shadow', 'none', 'important');
+          page.style.setProperty('border-radius', '0', 'important');
+        });
+
+        const containers = element.querySelectorAll('.print-images-container');
+        const origContainerStyles = [];
+        containers.forEach((c, i) => {
+          origContainerStyles[i] = c.getAttribute('style');
+          c.style.overflow = 'visible';
+          c.style.maxHeight = 'none';
+          c.style.height = 'auto';
+          c.style.padding = '0';
+          c.style.setProperty('display', 'block', 'important'); // Fix: force block display to allow page breaking of child images!
+        });
+
+        const screenPdfs = element.querySelectorAll('.print-screen-only-pdf');
+        const parentMap = new Map();
+        screenPdfs.forEach((s) => {
+          parentMap.set(s, { parent: s.parentNode, nextSibling: s.nextSibling });
+          s.remove();
+        });
+
+        const printImages = element.querySelectorAll('.print-image-item');
+        const origImgStyles = [];
+        printImages.forEach((img, i) => {
+          origImgStyles[i] = img.getAttribute('style');
+          img.style.setProperty('display', 'block', 'important');
+          img.style.setProperty('visibility', 'visible', 'important');
           img.style.setProperty('height', 'auto', 'important');
           img.style.setProperty('width', '100%', 'important');
-        }
-        img.style.pageBreakInside = 'avoid';
-        img.style.breakInside = 'avoid';
-      });
+          img.style.pageBreakInside = 'avoid';
+          img.style.breakInside = 'avoid';
+        });
 
-      const printImagesImgs = element.querySelectorAll('.print-image-item img');
-      const originalPrintImagesImgsStyles = [];
-      printImagesImgs.forEach((img, i) => {
-        originalPrintImagesImgsStyles[i] = img.getAttribute('style');
-        if (!activeCrop.enabled) {
-          img.style.setProperty('width', '100%', 'important');
-          img.style.setProperty('height', 'auto', 'important');
+        const printImgTags = element.querySelectorAll('.print-image-item img');
+        const origImgTagStyles = [];
+        printImgTags.forEach((img, i) => {
+          origImgTagStyles[i] = img.getAttribute('style');
+          img.style.setProperty('width', 'auto', 'important'); // Fix: preserve aspect ratio, do not stretch
+          img.style.setProperty('height', '500px', 'important'); // Fix: set fixed height directly so layout engine knows it fits on page 1
           img.style.setProperty('max-width', '100%', 'important');
-          img.style.setProperty('max-height', 'none', 'important');
+          img.style.setProperty('max-height', '500px', 'important');
           img.style.setProperty('object-fit', 'contain', 'important');
           img.style.setProperty('display', 'block', 'important');
-        }
-      });
+          img.style.setProperty('margin', '0 auto', 'important'); // Center horizontally
+        });
 
-      const allDivs = element.querySelectorAll('div');
-      const originalDivStyles = [];
-      allDivs.forEach((div) => {
-        const style = window.getComputedStyle(div);
-        if (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflow === 'auto' || style.overflow === 'scroll') {
-          originalDivStyles.push({ 
-            element: div, 
-            overflow: div.style.overflow, 
-            overflowY: div.style.overflowY, 
-            height: div.style.height, 
-            maxHeight: div.style.maxHeight 
+        // Resolve any nested scroll containers
+        const allDivs = element.querySelectorAll('div');
+        const origDivStyles = [];
+        allDivs.forEach((div) => {
+          const s = window.getComputedStyle(div);
+          if (s.overflowY === 'auto' || s.overflowY === 'scroll' || s.overflow === 'auto' || s.overflow === 'scroll') {
+            origDivStyles.push({ 
+              element: div, 
+              overflow: div.style.overflow, 
+              overflowY: div.style.overflowY, 
+              height: div.style.height, 
+              maxHeight: div.style.maxHeight 
+            });
+            div.style.overflow = 'visible';
+            div.style.overflowY = 'visible';
+            div.style.height = 'auto';
+            div.style.maxHeight = 'none';
+          }
+        });
+
+        // 2. Wait 200ms to allow the browser layout engine to paint and render the newly visible images
+        await new Promise((resolve) => setTimeout(resolve, 200));
+
+        // 3. Now capture the styled header and footer elements as high-resolution images
+        const headerCanvas = await html2canvas(headerEl, { scale: 2, useCORS: true, logging: false });
+        const headerImgData = headerCanvas.toDataURL('image/png');
+
+        const footerCanvas = await html2canvas(footerEl, { scale: 2, useCORS: true, logging: false });
+        const footerImgData = footerCanvas.toDataURL('image/png');
+
+        // 4. Hide the header/footer in DOM so html2pdf can paginate content without duplicates
+        const origHeaderDisplay = headerEl.style.display;
+        const origFooterDisplay = footerEl.style.display;
+        headerEl.style.display = 'none';
+        footerEl.style.display = 'none';
+
+        // Margins in inches: top margin leaves space for header image, bottom leaves space for footer image
+        const headerH = incHeader ? 0.95 : 0.15;
+        const footerH = 0.55;
+
+        const opt = {
+          margin: [headerH, 0.15, footerH, 0.15],
+          filename: `${printType === 'attachment' ? 'prescription' : 'order_items'}_${activeOrder.orderNo || activeOrder.id}.pdf`,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { 
+            scale: 2, 
+            useCORS: true,
+            logging: false,
+            scrollX: 0,
+            scrollY: 0
+          },
+          jsPDF: { 
+            unit: 'in', 
+            format: paperSize === 'A4' ? 'a4' : 'letter', 
+            orientation: orientation 
+          }
+        };
+
+        // Determine target capture element: for attachment, bypass layout table and capture container directly
+        const captureElement = printType === 'attachment' 
+          ? (element.querySelector('.print-images-container') || element)
+          : element;
+
+        // 3. Render contents using html2pdf and insert captured header/footer images page by page
+        window.html2pdf().set(opt).from(captureElement).toPdf().get('pdf').then((pdf) => {
+          // Restore original DOM state immediately
+          headerEl.style.display = origHeaderDisplay;
+          footerEl.style.display = origFooterDisplay;
+          element.setAttribute('style', originalStyle || '');
+          printPages.forEach((page, i) => { if (origPageStyles[i]) page.setAttribute('style', origPageStyles[i]); else page.removeAttribute('style'); });
+          containers.forEach((c, i) => { if (origContainerStyles[i]) c.setAttribute('style', origContainerStyles[i]); else c.removeAttribute('style'); });
+          screenPdfs.forEach((s) => {
+            const info = parentMap.get(s);
+            if (info && info.parent) {
+              info.parent.insertBefore(s, info.nextSibling);
+            }
           });
-          div.style.overflow = 'visible';
-          div.style.overflowY = 'visible';
-          div.style.height = 'auto';
-          div.style.maxHeight = 'none';
-        }
-      });
+          printImages.forEach((img, i) => { if (origImgStyles[i]) img.setAttribute('style', origImgStyles[i]); else img.removeAttribute('style'); });
+          printImgTags.forEach((img, i) => { if (origImgTagStyles[i]) img.setAttribute('style', origImgTagStyles[i]); else img.removeAttribute('style'); });
+          origDivStyles.forEach((d) => {
+            d.element.style.overflow = d.overflow;
+            d.element.style.overflowY = d.overflowY;
+            d.element.style.height = d.height;
+            d.element.style.maxHeight = d.maxHeight;
+          });
 
-      const opt = {
-        margin: [0.15, 0.15, 0.4, 0.15],
-        filename: `${printType === 'attachment' ? 'prescription' : 'order_items'}_${activeOrder.orderNo || activeOrder.id}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { 
-          scale: 2, 
-          useCORS: true,
-          logging: false,
-          scrollX: 0,
-          scrollY: 0
-        },
-        jsPDF: { 
-          unit: 'in', 
-          format: paperSize === 'A4' ? 'a4' : 'letter', 
-          orientation: orientation 
-        }
-      };
+          const totalPages = pdf.internal.getNumberOfPages();
+          const pageW = pdf.internal.pageSize.getWidth();
+          const pageH = pdf.internal.pageSize.getHeight();
 
-      window.html2pdf().set(opt).from(element).toPdf().get('pdf').then((pdf) => {
-        element.setAttribute('style', originalStyle || '');
-        printPages.forEach((page, i) => {
-          if (originalPrintPageStyles[i]) {
-            page.setAttribute('style', originalPrintPageStyles[i]);
-          } else {
-            page.removeAttribute('style');
+          const targetW = pageW - 0.30;
+          const headerDrawH = (headerCanvas.height / headerCanvas.width) * targetW;
+          const footerDrawH = (footerCanvas.height / footerCanvas.width) * targetW;
+
+          for (let i = 1; i <= totalPages; i++) {
+            pdf.setPage(i);
+
+            // Clear header block area
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pageW, headerH - 0.02, 'F');
+
+            // Draw header image
+            if (incHeader) {
+              pdf.addImage(headerImgData, 'PNG', 0.15, 0.08, targetW, headerDrawH);
+            }
+
+            // Clear footer block area
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, pageH - footerH + 0.02, pageW, footerH, 'F');
+
+            // Draw footer image
+            pdf.addImage(footerImgData, 'PNG', 0.15, pageH - footerH + 0.12, targetW, footerDrawH);
           }
-        });
-        containers.forEach((c, i) => {
-          if (originalContainerStyles[i]) {
-            c.setAttribute('style', originalContainerStyles[i]);
-          } else {
-            c.removeAttribute('style');
-          }
-        });
-        screenPdfs.forEach((s, i) => {
-          if (originalScreenPdfStyles[i]) {
-            s.setAttribute('style', originalScreenPdfStyles[i]);
-          } else {
-            s.removeAttribute('style');
-          }
-        });
-        printImages.forEach((img, i) => {
-          if (originalPrintImagesStyles[i]) {
-            img.setAttribute('style', originalPrintImagesStyles[i]);
-          } else {
-            img.removeAttribute('style');
-          }
-        });
-        printImagesImgs.forEach((img, i) => {
-          if (originalPrintImagesImgsStyles[i]) {
-            img.setAttribute('style', originalPrintImagesImgsStyles[i]);
-          } else {
-            img.removeAttribute('style');
-          }
-        });
-        originalDivStyles.forEach((d) => {
-          d.element.style.overflow = d.overflow;
-          d.element.style.overflowY = d.overflowY;
-          d.element.style.height = d.height;
-          d.element.style.maxHeight = d.maxHeight;
-        });
-      }).save();
+        }).save();
+
+      } catch (err) {
+        console.error('Failed to generate PDF:', err);
+        headerEl.style.display = '';
+        footerEl.style.display = '';
+      }
     }
   };
+
   const handlePrintAttachment = () => {
     if (!currentPhoto) return;
     const isPdf = currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream');
@@ -919,6 +980,83 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   };
 
   if (isPrinting) {
+    const renderPrintHeader = () => {
+      if (!incHeader) return null;
+      return (
+        <Box sx={{ width: '100%', borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', pb: 1 }}>
+          <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+            {/* LEFT: FROM / TO */}
+            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'left' }}>
+              <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#0f172a', lineHeight: 1.2 }}>
+                FROM, <span style={{ textTransform: 'uppercase' }}>{activeParty?.name2 || activeOrder.partyName}</span>
+              </Typography>
+              {partyAddress && (
+                <Typography sx={{ fontSize: '9px', color: '#334155', fontWeight: 600, lineHeight: 1.2 }}>
+                  ({partyAddress})
+                </Typography>
+              )}
+              <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#b71c1c', lineHeight: 1.2 }}>
+                TO, DR S C DEB HOMOEO RESEARCH LABORATORY PVT. LTD
+              </Typography>
+            </Box>
+            {/* RIGHT: ASM / SENDING / PROCESSING */}
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'right', whiteSpace: 'nowrap' }}>
+              <Typography sx={{ fontSize: '9px', color: '#334155', fontWeight: 700, lineHeight: 1.2 }}>
+                ASM: {activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})
+              </Typography>
+              <Typography sx={{ fontSize: '9px', color: '#334155', fontWeight: 700, lineHeight: 1.2 }}>
+                SENDING DATE & TIME: {activeOrder.date} {activeOrder.time}
+              </Typography>
+              <Typography sx={{ fontSize: '9px', color: '#334155', fontWeight: 700, lineHeight: 1.2 }}>
+                PROCESSING DATE & TIME: {formatProcDateTime(procProcessedAt)}
+              </Typography>
+            </Box>
+          </Box>
+          {/* CENTER: Title */}
+          <Box sx={{ py: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+            <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 1 }}>
+              {printType === 'attachment' ? 'PRESCRIPTION / ATTACHMENT' : 'ORDER ITEM LIST'}
+            </Typography>
+          </Box>
+        </Box>
+      );
+    };
+
+    const renderPrintFooter = () => {
+      return (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff', width: '100%', boxSizing: 'border-box' }}>
+          {/* LEFT: red small text */}
+          <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+            <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
+              *Orders can be submitted via the web portal
+            </Typography>
+            <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
+              no customer signature required.
+            </Typography>
+          </Box>
+          {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
+          {incFooter && (
+            <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+              <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+              </Typography>
+            </Box>
+          )}
+          {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
+          {incSig && (
+            <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+              <Typography sx={{ fontSize: '9px', color: '#1e293b', fontWeight: 800, lineHeight: 1.2 }}>
+                Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
+              </Typography>
+              <Typography sx={{ fontSize: '9px', color: '#64748b', fontWeight: 700, lineHeight: 1.2 }}>
+                Order Processing: Signature &amp; Stamp
+              </Typography>
+            </Box>
+          )}
+        </Box>
+      );
+    };
+
     return (
       <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3.5 }}>
         {/* Header row */}
@@ -1004,7 +1142,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                    overflow: visible !important;
                    display: block !important;
                  }
-.print-page {
+                 .print-page {
                   height: auto !important;
                   aspect-ratio: auto !important;
                   overflow: visible !important;
@@ -1020,6 +1158,23 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   height: auto !important;
                   display: block !important;
                   width: 100% !important;
+                }
+                .print-layout-table {
+                  width: 100% !important;
+                  border-collapse: collapse !important;
+                  border: none !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                }
+                .print-layout-table > thead > tr > td,
+                .print-layout-table > tbody > tr > td,
+                .print-layout-table > tfoot > tr > td {
+                  padding: 0 !important;
+                  border: none !important;
+                }
+                #printable-area .print-layout-table tbody table tbody tr {
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
                 }
               }
             `}</style>
@@ -1047,179 +1202,132 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       boxShadow: '0 4px 10px rgba(0,0,0,0.03)',
                       overflow: 'hidden',
                       '@media print': {
-                        border: 'none',
-                        borderRadius: 0,
-                        boxShadow: 'none',
+                        border: 'none !important',
+                        borderRadius: '0 !important',
+                        boxShadow: 'none !important',
+                        aspectRatio: 'auto !important',
+                        overflow: 'visible !important',
+                        height: 'auto !important'
                       }
                     }}
                   >
-                                        {/* Header section (Once) - approved 3-column format */}
-                    {incHeader && (
-                      <>
-                        <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
-                          {/* LEFT: FROM / TO */}
-                          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'left' }}>
-                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#0f172a' }}>
-                              FROM, <span style={{ textTransform: 'uppercase' }}>{activeOrder.partyName}</span>
-                            </Typography>
-                            {partyAddress && (
-                              <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 600 }}>
-                                ({partyAddress})
-                              </Typography>
-                            )}
-                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#b71c1c' }}>
-                              TO, DR S C DEB HOMOEO RESEARCH LABORATORY PVT. LTD
-                            </Typography>
-                          </Box>
-                          {/* RIGHT: ASM / SENDING / PROCESSING */}
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              ASM: {activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})
-                            </Typography>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              SENDING DATE & TIME: {activeOrder.date} {activeOrder.time}
-                            </Typography>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              PROCESSING DATE & TIME: {formatProcDateTime(procProcessedAt)}
-                            </Typography>
-                          </Box>
-                        </Box>
-                        {/* CENTER: Title */}
-                        <Box sx={{ py: 1.2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 1 }}>
-                            ORDER ITEM LIST
-                          </Typography>
-                        </Box>
-                      </>
-                    )}
-
-                    {/* Images container (CSS controls screen/print display) */}
-                    {(() => {
-                      const isCurrentAttachmentPdf = currentPhoto && (currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream'));
-                      return (
-                        <Box
-                          className={`print-images-container ${isCurrentAttachmentPdf ? 'has-pdf' : ''}`}
-                          sx={{
-                            flexGrow: 1,
-                            p: 2,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 3,
-                            bgcolor: '#ffffff',
-                            overflowY: 'auto'
-                          }}
-                        >
-                          {printPhotoList.length === 0 ? (
-                            <Box sx={{ p: 2, textAlign: 'center', color: '#94a3b8', width: '100%' }}>
-                              <Typography sx={{ fontSize: '0.75rem', fontWeight: 600 }}>{loadingPdf ? 'Loading PDF pages...' : 'No Attachment'}</Typography>
-                            </Box>
-                          ) : (
-                            (() => {
+                    <table className="print-layout-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <td>
+                            {renderPrintHeader()}
+                          </td>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>
+                            {/* Images container (CSS controls screen/print display) */}
+                            {(() => {
                               const isCurrentAttachmentPdf = currentPhoto && (currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream'));
                               return (
-                                <>
-                                  {/* Screen View: Show interactive iframe if PDF is active */}
-                                  {isCurrentAttachmentPdf && (
-                                    <Box
-                                      className="print-screen-only-pdf"
-                                      sx={{
-                                        width: '100%',
-                                        height: '600px',
-                                        display: { xs: 'block', print: 'none' }
-                                      }}
-                                    >
-                                      <iframe
-                                        src={pdfBlobUrl || currentPhoto}
-                                        title="PDF Screen Preview"
-                                        style={{
-                                          width: '100%',
-                                          height: '100%',
-                                          border: 'none',
-                                          display: 'block'
-                                        }}
-                                      />
+                                <Box
+                                  className={`print-images-container ${isCurrentAttachmentPdf ? 'has-pdf' : ''}`}
+                                  sx={{
+                                    flexGrow: 1,
+                                    p: 2,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 3,
+                                    bgcolor: '#ffffff',
+                                    overflowY: 'auto'
+                                  }}
+                                >
+                                  {printPhotoList.length === 0 ? (
+                                    <Box sx={{ p: 2, textAlign: 'center', color: '#94a3b8', width: '100%' }}>
+                                      <Typography sx={{ fontSize: '0.75rem', fontWeight: 600 }}>{loadingPdf ? 'Loading PDF pages...' : 'No Attachment'}</Typography>
                                     </Box>
+                                  ) : (
+                                    (() => {
+                                      const isCurrentAttachmentPdf = currentPhoto && (currentPhoto.startsWith('data:application/pdf') || currentPhoto.toLowerCase().includes('.pdf') || currentPhoto.startsWith('data:octet-stream'));
+                                      return (
+                                        <>
+                                          {/* Screen View: Show interactive iframe if PDF is active */}
+                                          {isCurrentAttachmentPdf && (
+                                            <Box
+                                              className="print-screen-only-pdf"
+                                              sx={{
+                                                width: '100%',
+                                                height: '600px',
+                                                display: { xs: 'block', print: 'none' }
+                                              }}
+                                            >
+                                              <iframe
+                                                src={pdfBlobUrl || currentPhoto}
+                                                title="PDF Screen Preview"
+                                                style={{
+                                                  width: '100%',
+                                                  height: '100%',
+                                                  border: 'none',
+                                                  display: 'block'
+                                                }}
+                                              />
+                                            </Box>
+                                          )}
+
+                                          {/* Print View & Screen View (for non-PDFs / print images) */}
+                                          {printPhotoList.map((photoUrl, index) => {
+                                            const crop = getCropFor(index);
+                                            const isCropped = crop.enabled && (crop.top > 0 || crop.bottom > 0 || crop.left > 0 || crop.right > 0);
+
+                                            return (
+                                              <Box
+                                                key={index}
+                                                className={`print-image-item ${index === activePhotoIndex ? 'active' : ''} ${isCropped ? 'is-cropped' : ''}`}
+                                                sx={{
+                                                  width: '100%',
+                                                  overflow: 'hidden',
+                                                  position: 'relative',
+                                                  display: isCurrentAttachmentPdf
+                                                    ? { xs: 'none', print: 'block' }
+                                                    : (index === activePhotoIndex ? 'flex' : 'none'),
+                                                  justifyContent: 'center',
+                                                  alignItems: 'center',
+                                                  pageBreakInside: 'avoid',
+                                                  breakInside: 'avoid',
+                                                  mx: 'auto'
+                                                }}
+                                              >
+                                                <img
+                                                  src={photoUrl}
+                                                  data-index={index}
+                                                  alt={`Prescription Page ${index + 1}`}
+                                                  style={{
+                                                    width: '100%',
+                                                    height: 'auto',
+                                                    display: 'block',
+                                                    objectFit: 'contain',
+                                                    clipPath: isCropped ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : 'none',
+                                                    transform: isCropped ? getCropFillTransform(crop.left, crop.top, crop.right, crop.bottom) : 'none',
+                                                    transformOrigin: 'top left'
+                                                  }}
+                                                />
+                                              </Box>
+                                            );
+                                          })}
+                                        </>
+                                      );
+                                    })()
                                   )}
-
-                                  {/* Print View & Screen View (for non-PDFs / print images) */}
-                                  {printPhotoList.map((photoUrl, index) => {
-                                    const crop = getCropFor(index);
-                                    const isCropped = crop.enabled && (crop.top > 0 || crop.bottom > 0 || crop.left > 0 || crop.right > 0);
-
-                                    return (
-                                      <Box
-                                        key={index}
-                                        className={`print-image-item ${index === activePhotoIndex ? 'active' : ''} ${isCropped ? 'is-cropped' : ''}`}
-                                        sx={{
-                                          width: '100%',
-                                          overflow: 'hidden',
-                                          position: 'relative',
-                                          display: isCurrentAttachmentPdf
-                                            ? { xs: 'none', print: 'block' }
-                                            : (index === activePhotoIndex ? 'flex' : 'none'),
-                                          justifyContent: 'center',
-                                          alignItems: 'center',
-                                          pageBreakInside: 'avoid',
-                                          breakInside: 'avoid',
-                                          mx: 'auto'
-                                        }}
-                                      >
-                                        <img
-                                          src={photoUrl}
-                                          data-index={index}
-                                          alt={`Prescription Page ${index + 1}`}
-                                          style={{
-                                            width: '100%',
-                                            height: 'auto',
-                                            display: 'block',
-                                            objectFit: 'contain',
-                                            clipPath: isCropped ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : 'none',
-                                            transform: isCropped ? getCropFillTransform(crop.left, crop.top, crop.right, crop.bottom) : 'none',
-                                            transformOrigin: 'top left'
-                                          }}
-                                        />
-                                      </Box>
-                                    );
-                                  })}
-                                </>
+                                </Box>
                               );
-                            })()
-                          )}
-                        </Box>
-                      );
-                    })()}
-
-                    {/* Footer (Once) - approved 3-column format */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
-                      {/* LEFT: red small text */}
-                      <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
-                          *Orders can be submitted via the web portal
-                        </Typography>
-                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
-                          no customer signature required.
-                        </Typography>
-                      </Box>
-                      {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
-                      {incFooter && (
-                        <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                            ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
-                          </Typography>
-                        </Box>
-                      )}
-                      {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
-                      {incSig && (
-                        <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-                          <Typography sx={{ fontSize: '0.7rem', color: '#1e293b', fontWeight: 800 }}>
-                            Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>
-                            Order Processing: Signature &amp; Stamp
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
+                            })()}
+                          </td>
+                        </tr>
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>
+                            {renderPrintFooter()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </Box>
                 ) : (
                   <Box
@@ -1236,119 +1344,70 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       boxShadow: '0 4px 10px rgba(0,0,0,0.03)',
                       overflow: 'hidden',
                       '@media print': {
-                        border: 'none',
-                        borderRadius: 0,
-                        boxShadow: 'none',
+                        border: 'none !important',
+                        borderRadius: '0 !important',
+                        boxShadow: 'none !important',
+                        aspectRatio: 'auto !important',
+                        overflow: 'visible !important',
+                        height: 'auto !important'
                       }
                     }}
                   >
-
-                    {/* Header section: Party & Order details (approved 3-column format) */}
-                    {incHeader && (
-                      <>
-                        <Box sx={{ p: 2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
-                          {/* LEFT: FROM / TO */}
-                          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'left' }}>
-                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#0f172a' }}>
-                              FROM, <span style={{ textTransform: 'uppercase' }}>{activeOrder.partyName}</span>
-                            </Typography>
-                            {partyAddress && (
-                              <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 600 }}>
-                                ({partyAddress})
-                              </Typography>
-                            )}
-                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 900, color: '#b71c1c' }}>
-                              TO, DR S C DEB HOMOEO RESEARCH LABORATORY PVT. LTD
-                            </Typography>
-                          </Box>
-                          {/* RIGHT: ASM / SENDING / PROCESSING */}
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              ASM: {activeOrder.mrName} ({activeOrder.mrCode || 'MR1258'})
-                            </Typography>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              SENDING DATE & TIME: {activeOrder.date} {activeOrder.time}
-                            </Typography>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#334155', fontWeight: 700 }}>
-                              PROCESSING DATE & TIME: {formatProcDateTime(procProcessedAt)}
-                            </Typography>
-                          </Box>
-                        </Box>
-                        {/* CENTER: Title */}
-                        <Box sx={{ py: 1.2, borderBottom: '1px solid #cbd5e1', bgcolor: '#ffffff', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 1 }}>
-                            ORDER ITEM LIST
-                          </Typography>
-                        </Box>
-                      </>
-                    )}
-
-                    {/* Order Items Specification List Area */}
-                    <Box sx={{ p: 3, flexGrow: 1, bgcolor: '#ffffff', overflowY: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0' }}>
-                        <thead>
-                          <tr>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Sl.</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Category</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Item</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Power</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Potency</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>MT</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Pkg. Size</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'right', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Qty.</th>
-                            <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Remarks</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-
-                          {orderItems.map((item, idx) => (
-                            <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{idx + 1}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, color: '#1e293b', textAlign: 'left' }}>{item.category}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, textAlign: 'left' }}>{item.item || item.name || item.itemName || ''}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.bio}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.dilution}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.mt}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 600, textAlign: 'left' }}>{item.packingSize || item.packing || '-'}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'right', fontWeight: 800, color: '#dc2626' }}>{item.quantity || item.qty || '-'}</td>
-                              <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', color: '#64748b', textAlign: 'left' }}>{item.remarks}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </Box>
-
-                    {/* Footer (Inside Printable Area) - approved 3-column format */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff' }}>
-                      {/* LEFT: red small text */}
-                      <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
-                          *Orders can be submitted via the web portal
-                        </Typography>
-                        <Typography sx={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: 700 }}>
-                          no customer signature required.
-                        </Typography>
-                      </Box>
-                      {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
-                      {incFooter && (
-                        <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                            ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
-                          </Typography>
-                        </Box>
-                      )}
-                      {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
-                      {incSig && (
-                        <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-                          <Typography sx={{ fontSize: '0.7rem', color: '#1e293b', fontWeight: 800 }}>
-                            Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>
-                            Order Processing: Signature &amp; Stamp
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
+                    <table className="print-layout-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <td>
+                            {renderPrintHeader()}
+                          </td>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>
+                            {/* Order Items Specification List Area */}
+                            <Box sx={{ p: 3, flexGrow: 1, bgcolor: '#ffffff', overflowY: 'auto' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0' }}>
+                                <thead>
+                                  <tr>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Sl.</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Category</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Item</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Power</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Potency</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>MT</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Pkg. Size</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'right', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Qty.</th>
+                                    <th style={{ border: '1px solid #cbd5e1', padding: '8px 6px', textAlign: 'left', fontSize: '10px', fontWeight: 800, backgroundColor: '#f8fafc', color: '#475569', textTransform: 'uppercase' }}>Remarks</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {orderItems.map((item, idx) => (
+                                    <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{idx + 1}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, color: '#1e293b', textAlign: 'left' }}>{item.category}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 700, textAlign: 'left' }}>{item.item || item.name || item.itemName || ''}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.bio}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.dilution}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'left' }}>{item.mt}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', fontWeight: 600, textAlign: 'left' }}>{item.packingSize || item.packing || '-'}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', textAlign: 'right', fontWeight: 800, color: '#dc2626' }}>{item.quantity || item.qty || '-'}</td>
+                                      <td style={{ border: '1px solid #e2e8f0', padding: '8px 6px', fontSize: '11px', color: '#64748b', textAlign: 'left' }}>{item.remarks}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </Box>
+                          </td>
+                        </tr>
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>
+                            {renderPrintFooter()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </Box>
                 )}
               </Box>

@@ -364,6 +364,7 @@ const DispatchReport = () => {
         `;
       }
 
+      /*
       // Item Headers
       rowsHtml += `
         <tr style="height: 26px; background-color: #0d47a1; color: #ffffff; font-weight: bold; text-align: left;">
@@ -389,6 +390,7 @@ const DispatchReport = () => {
           </tr>
         `;
       });
+      */
       // Group packaging list
       const groupsList = normalizeArr(o.groups);
       if (groupsList.length > 0) {
@@ -526,6 +528,7 @@ const DispatchReport = () => {
           </tr>
       `;
 
+      /*
       if (itemsList.length > 0) {
         rowsHtml += `
           <tr>
@@ -559,6 +562,7 @@ const DispatchReport = () => {
           </tr>
         `;
       }
+      */
 
       const groupsList = normalizeArr(o.groups);
       if (groupsList.length > 0) {

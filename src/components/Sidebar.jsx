@@ -127,7 +127,9 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
       'select_mr_for_payment',
       'select_party_for_payment',
       'territory_wise_report',
-      'reports_payment'
+      'reports_payment',
+      'dispatch_section',
+      'my_dispatched_details'
     ];
 
     const isPartyAdmin = role === 'master_admin' || role === 'admin';
@@ -342,6 +344,117 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
     );
   }
 
+  // ─── DIGITAL USER role: Dispatch Section & My Dispatched Details ─────────────
+  if (role === 'digital_user') {
+    const isDispatchActive = activeTab === 'order_management';
+    const isDispatchedDetailsActive = activeTab === 'my_dispatched_details';
+
+    return (
+      <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#0f172a', color: 'white' }}>
+        {/* Brand header */}
+        <Box sx={{ 
+          p: collapsed ? 2 : 2.5, 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: collapsed ? 'center' : 'flex-start',
+          gap: collapsed ? 0 : 1.5, 
+          borderBottom: '1px solid rgba(255,255,255,0.06)' 
+        }}>
+          <img src={drScdLogoImg} alt="DR. S.C. DEB Logo" style={{ height: collapsed ? '28px' : '42px', width: 'auto' }} />
+          {!collapsed && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#f87171', fontSize: '0.85rem', lineHeight: 1.2, letterSpacing: 0.5, whiteSpace: 'nowrap' }}>
+                DR. S.C. DEB
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.62rem', fontWeight: 600, display: 'block', mt: 0.2, whiteSpace: 'nowrap' }}>
+                DISPATCH PORTAL
+              </Typography>
+            </Box>
+          )}
+        </Box>
+
+        {/* Nav items */}
+        <Box sx={{ flexGrow: 1, px: collapsed ? 1 : 2, py: 3 }}>
+          {collapsed ? (
+            <Divider sx={{ my: 1, borderColor: 'rgba(255,255,255,0.06)' }} />
+          ) : (
+            <Typography variant="caption" sx={{ color: '#475569', fontWeight: 800, px: 2, fontSize: '0.68rem', letterSpacing: 0.8, textTransform: 'uppercase', display: 'block', mb: 1.5 }}>
+              Main Navigation
+            </Typography>
+          )}
+          <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            <ListItem disablePadding sx={{ display: 'block' }}>
+              <ListItemButton
+                onClick={() => onMenuClick('order_management')}
+                title={collapsed ? 'Dispatch Section' : ''}
+                sx={{
+                  ...(isDispatchActive ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: isDispatchActive ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <LocalShippingIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="Dispatch Section" sx={{ '& .MuiListItemText-primary': { fontSize: '13.5px !important', fontWeight: '700 !important', whiteSpace: 'nowrap' } }} />}
+              </ListItemButton>
+            </ListItem>
+
+            <ListItem disablePadding sx={{ display: 'block' }}>
+              <ListItemButton
+                onClick={() => onMenuClick('my_dispatched_details')}
+                title={collapsed ? 'My Dispatched Details' : ''}
+                sx={{
+                  ...(isDispatchedDetailsActive ? activeItemSx : inactiveItemSx),
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  px: collapsed ? 1.5 : 2
+                }}
+              >
+                <ListItemIcon sx={{ color: isDispatchedDetailsActive ? 'white' : '#64748b', minWidth: collapsed ? 0 : 32, mr: collapsed ? 0 : 0 }}>
+                  <AssignmentIcon sx={{ fontSize: 18 }} />
+                </ListItemIcon>
+                {!collapsed && <ListItemText primary="My Dispatched Details" sx={{ '& .MuiListItemText-primary': { fontSize: '13.5px !important', fontWeight: '700 !important', whiteSpace: 'nowrap' } }} />}
+              </ListItemButton>
+            </ListItem>
+          </List>
+        </Box>
+
+        {/* Logout */}
+        <Box sx={{ p: collapsed ? 1 : 3, borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'center' }}>
+          <Button
+            fullWidth={!collapsed}
+            variant="outlined"
+            color="error"
+            title={collapsed ? 'Logout Session' : ''}
+            onClick={onLogout}
+            sx={{
+              borderRadius: 2.5,
+              textTransform: 'none',
+              fontWeight: 700,
+              py: collapsed ? 1.2 : 1.1,
+              px: collapsed ? 0 : 2,
+              minWidth: collapsed ? 40 : 'auto',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(239, 68, 68, 0.3)',
+              color: '#f87171',
+              display: 'flex',
+              justifyContent: 'center',
+              '&:hover': {
+                borderColor: '#ef4444',
+                bgcolor: 'rgba(239, 68, 68, 0.04)'
+              }
+            }}
+          >
+            <ExitToAppIcon sx={{ mr: collapsed ? 0 : 1 }} />
+            {!collapsed && 'Logout Session'}
+          </Button>
+        </Box>
+
+        <CustomNotification open={notification.open} onClose={handleCloseNotification} title={notification.title} message={notification.message} type={notification.type} />
+      </Box>
+    );
+  }
+
   // ─── PAYMENT MANAGEMENT role: restricted dropdown sidebar ───────────────────
   if (role === 'payment_management') {
     const isCreateActive = activeTab === 'create_payment' || activeTab === 'select_mr_for_payment' || activeTab === 'select_party_for_payment';
@@ -537,6 +650,7 @@ const Sidebar = ({ activeTab, onMenuClick, onLogout, role = 'mr', orderCount = 0
                       { name: 'All Orders', id: 'order_management', showBadge: true, count: orderCount ?? 0 },
                       { name: 'Order Processing', id: 'order_processing', showBadge: false },
                       { name: 'Tracking Orders', id: 'tracking_orders', showBadge: false },
+                      { name: 'Dispatched Details', id: 'my_dispatched_details', showBadge: false },
                     ].map((sub) => (
                       <ListItemButton
                         key={sub.name}

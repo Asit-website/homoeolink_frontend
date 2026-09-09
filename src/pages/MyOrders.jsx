@@ -335,10 +335,10 @@ const MyOrders = ({ mrCode }) => {
                   <Chip
                     label={selectedOrder.status}
                     size="small"
-                    onClick={selectedOrder.status === 'Dispatched from Lab' ? () => setShowGroupsPopup(true) : undefined}
-                    sx={{ fontWeight: 700, bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)', ...(selectedOrder.status === 'Dispatched from Lab' ? { cursor: 'pointer' } : {}) }}
+                    onClick={['Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status) ? () => setShowGroupsPopup(true) : undefined}
+                    sx={{ fontWeight: 700, bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)', ...((['Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status)) ? { cursor: 'pointer' } : {}) }}
                   />
-                  {selectedOrder.status === 'Dispatched from Lab' && (
+                  {['Dispatched from Lab', 'Dispatched from Company'].includes(selectedOrder.status) && (
                     <IconButton onClick={() => setShowGroupsPopup(true)} sx={{ color: '#fff', p: 0.5, '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' } }} title="View Group Items">
                       <ReceiptLongIcon sx={{ fontSize: 18 }} />
                     </IconButton>
@@ -491,7 +491,9 @@ const MyOrders = ({ mrCode }) => {
                   const stepIdx = ['Submitted', 'Pending', 'Approved', 'Dispatched from Lab', 'Dispatched from Company'].indexOf(selectedOrder.status);
                   const isActive = idx <= stepIdx;
                   const isCurrent = idx === stepIdx;
-                  const isClickable = step === 'Dispatched from Lab' && selectedOrder.status === 'Dispatched from Lab';
+                  const isClickable = 
+                    (step === 'Dispatched from Lab' && (selectedOrder.status === 'Dispatched from Lab' || selectedOrder.status === 'Dispatched from Company')) ||
+                    (step === 'Dispatched from Company' && selectedOrder.status === 'Dispatched from Company');
                   return (
                     <Box
                       key={step}
@@ -534,12 +536,27 @@ const MyOrders = ({ mrCode }) => {
         </DialogTitle>
         <Divider />
         <DialogContent sx={{ pt: 2 }}>
-          {selectedOrder && getGroupsList(selectedOrder).length > 0 ? (
+          {selectedOrder && getGroupsList(selectedOrder).filter(g => g.dispatched === true || (g.challanNo && String(g.challanNo).trim() !== '')).length > 0 ? (
             <Box>
-              {getGroupsList(selectedOrder).map((group, idx) => (
+              {getGroupsList(selectedOrder).filter(g => g.dispatched === true || (g.challanNo && String(g.challanNo).trim() !== '')).map((group, idx) => (
                 <Box key={group.id || idx} sx={{ p: 1.5, bgcolor: idx % 2 === 0 ? '#f8fafc' : '#ffffff', borderRadius: 1.5, mb: 1, border: '1px solid #e2e8f0' }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-                    <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0d47a1' }}>{group.name || '--'}</Typography>
+                      <Chip
+                        label={group.dispatched ? "Dispatched from Company" : "Dispatched from Lab"}
+                        size="small"
+                        sx={{
+                          fontSize: '0.62rem',
+                          fontWeight: 700,
+                          height: 18,
+                          borderRadius: '4px',
+                          bgcolor: group.dispatched ? '#f0fdf4' : '#eff6ff',
+                          color: group.dispatched ? '#15803d' : '#2563eb',
+                          border: group.dispatched ? '1px solid #dcfce7' : '1px solid #dbeafe'
+                        }}
+                      />
+                    </Box>
                     <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b' }}>{group.size || '--'}</Typography>
                   </Box>
                   <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>

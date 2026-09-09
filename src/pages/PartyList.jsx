@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import * as XLSX from 'xlsx';
 import { API_BASE_URL } from '../config';
 import {
   Box,
@@ -43,9 +44,226 @@ const WarningIconSvg = () => (
   </svg>
 );
 
-const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, formattedDay, onSelectParty, isAdmin, isMasterAdmin, onAddPartyClick, onEditPartyClick, onDeletePartyClick, userRole }) => {
+const PartyList = ({ parties: propParties, mrs = [], fetchParties, mrName, mrCode, formattedDate, formattedDay, onSelectParty, isAdmin, isMasterAdmin, onAddPartyClick, onEditPartyClick, onDeletePartyClick, userRole }) => {
+  const fileInputRef = React.useRef(null);
   const [backendParties, setBackendParties] = useState(null);
   const [partiesLoading, setPartiesLoading] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+
+  const handleExcelImport = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      try {
+        const data = evt.target.result;
+        const workbook = XLSX.read(data, { type: 'binary' });
+
+        const consolidatedParties = [];
+        const existingCodes = new Set(parties.map(p => (p.code || '').toString().trim().toUpperCase()));
+        const generatedCodesInThisBatch = new Set();
+        
+        for (const sheetName of workbook.SheetNames) {
+          const worksheet = workbook.Sheets[sheetName];
+          const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+          
+          for (let i = 0; i < rawRows.length; i++) {
+            const row = rawRows[i];
+            const rowNum = i + 2; // Row number in Excel sheet (1-based + 1 for header row)
+
+            // Normalize column keys (trim, remove non-alphanumeric/spaces, convert to uppercase)
+            const rowDataNormalized = {};
+            Object.keys(row).forEach(key => {
+              const normalizedKey = key.trim().toUpperCase().replace(/\s+/g, ' ');
+              rowDataNormalized[normalizedKey] = row[key];
+            });
+
+            // Skip empty rows (no party name)
+            const partyName1Val = rowDataNormalized['PARTY NAME 1'] || rowDataNormalized['PARTY NAME1'] || '';
+            const partyName2Val = rowDataNormalized['PARTY NAME 2'] || rowDataNormalized['PARTY NAME2'] || '';
+            const partyTypeVal = rowDataNormalized['PARTY TYPE'] || '';
+            const underMrVal = rowDataNormalized['UNDER MR'] || rowDataNormalized['MR NAME'] || '';
+
+            if (!partyName1Val.toString().trim() && !partyName2Val.toString().trim() && !partyTypeVal.toString().trim() && !underMrVal.toString().trim()) {
+              // Entirely blank row, skip it
+              continue;
+            }
+
+            // Mandatory Validation: Party Name 1
+            if (!partyName1Val.toString().trim()) {
+              alert(`Sheet "${sheetName}", Row ${rowNum}: Party Name 1 is required.`);
+              return;
+            }
+
+            // Mandatory Validation: Party Name 2
+            if (!partyName2Val.toString().trim()) {
+              alert(`Sheet "${sheetName}", Row ${rowNum}: Party Name 2 is required.`);
+              return;
+            }
+
+            // Mandatory Validation: Party Type
+            const partyTypeClean = partyTypeVal.toString().trim();
+            if (!partyTypeClean) {
+              alert(`Sheet "${sheetName}", Row ${rowNum}: Party Type is required.`);
+              return;
+            }
+            // Normalize party type (Shop, Doctor, General)
+            let finalPartyType = 'Shop';
+            const ptLower = partyTypeClean.toLowerCase();
+            if (ptLower.includes('doctor') || ptLower.includes('dr')) {
+              finalPartyType = 'Doctor';
+            } else if (ptLower.includes('general') || ptLower.includes('gen')) {
+              finalPartyType = 'General';
+            } else if (ptLower.includes('shop')) {
+              finalPartyType = 'Shop';
+            } else {
+              finalPartyType = 'Shop';
+            }
+
+            // Mandatory Validation: Under MR Name
+            const mrNameClean = underMrVal.toString().trim();
+            const mrNameToCheck = mrNameClean || sheetName.trim(); // fallback to Sheet Name if Under MR is empty
+            if (!mrNameToCheck) {
+              alert(`Sheet "${sheetName}", Row ${rowNum}: Under MR Name is required.`);
+              return;
+            }
+
+            // Verify MR exists in the system
+            const matchedMr = mrs.find(mr => {
+              const sysNameLower = (mr.name || '').toLowerCase().replace(/^mr\s+/i, '').trim();
+              const sysCodeLower = (mr.code || '').toLowerCase().trim();
+              const sysFullLower = `${mr.name || ''} (${mr.code || ''})`.toLowerCase().trim();
+              const checkLower = mrNameToCheck.toLowerCase().replace(/^mr\s+/i, '').trim();
+
+              return sysNameLower === checkLower || 
+                     sysCodeLower === checkLower ||
+                     sysFullLower === checkLower ||
+                     (mr.name || '').toLowerCase().trim() === mrNameToCheck.toLowerCase().trim();
+            });
+
+            if (!matchedMr) {
+              alert(`this mr is not exist in the system: ${mrNameToCheck}`);
+              return;
+            }
+
+            // Optional mappings
+            const ownedNameVal = rowDataNormalized['OWNER NAME(IF SHOP)'] || rowDataNormalized['OWNER NAME'] || '--';
+            const addressVal = rowDataNormalized['ADDRESS'] || '';
+            const pinCodeVal = rowDataNormalized['PIN CODE'] || rowDataNormalized['PINCODE'] || '';
+            const districtVal = rowDataNormalized['DISTRICE'] || rowDataNormalized['DISTRICT'] || '';
+            const stateVal = rowDataNormalized['STATE'] || '';
+            const countryVal = rowDataNormalized['COUNTRY'] || 'India';
+            const phone1Val = rowDataNormalized['MOBILE NUMBER 1'] || rowDataNormalized['MOBILE NUMBER1'] || rowDataNormalized['PHONE'] || '';
+            const phone2Val = rowDataNormalized['MOBILE NUMBER 2'] || rowDataNormalized['MOBILE NUMBER2'] || '';
+            const emailVal = rowDataNormalized['EMAIL ID'] || rowDataNormalized['EMAIL'] || '--';
+            const drugLicenseVal = rowDataNormalized['DRUG LICENSE NO.'] || rowDataNormalized['DRUG LICENSE'] || '--';
+            const registrationNoVal = rowDataNormalized['REGISTRATION NO.'] || rowDataNormalized['REGISTRATION'] || '--';
+            const gstNoVal = rowDataNormalized['GST NO.'] || rowDataNormalized['GST'] || '--';
+            const panNoVal = rowDataNormalized['PAN NO.'] || rowDataNormalized['PAN'] || '--';
+
+            // Clean address parts
+            const addressParts = [];
+            if (addressVal.toString().trim()) addressParts.push(addressVal.toString().trim());
+            if (districtVal.toString().trim()) addressParts.push(districtVal.toString().trim());
+            if (stateVal.toString().trim()) addressParts.push(stateVal.toString().trim());
+            const mainAddr = addressParts.join(', ');
+            const fullAddress = pinCodeVal.toString().trim() ? `${mainAddr}${mainAddr ? ' - ' : ''}${pinCodeVal.toString().trim()}` : mainAddr;
+
+            // Generate unique code (P + 4 digits) or use the excel provided party code if unique
+            let finalCode = '';
+            const excelCode = (rowDataNormalized['PARTY CODE'] || rowDataNormalized['CODE'] || rowDataNormalized['CUSTOMER CODE'] || '').toString().trim().toUpperCase();
+            if (excelCode && !existingCodes.has(excelCode) && !generatedCodesInThisBatch.has(excelCode)) {
+              finalCode = excelCode;
+            } else {
+              let randomCode = '';
+              let attempts = 0;
+              do {
+                randomCode = 'P' + Math.floor(1000 + Math.random() * 9000);
+                attempts++;
+              } while ((existingCodes.has(randomCode) || generatedCodesInThisBatch.has(randomCode)) && attempts < 10000);
+
+              if (existingCodes.has(randomCode) || generatedCodesInThisBatch.has(randomCode)) {
+                randomCode = 'P' + Date.now().toString().slice(-4) + Math.floor(10 + Math.random() * 90);
+              }
+              finalCode = randomCode;
+            }
+            generatedCodesInThisBatch.add(finalCode);
+
+            consolidatedParties.push({
+              name: partyName1Val.toString().toUpperCase().trim(),
+              name2: (rowDataNormalized['PARTY NAME2'] || rowDataNormalized['PARTY NAME 2'] || '').toString().toUpperCase().trim(),
+              code: finalCode,
+              address: fullAddress || '--',
+              country: countryVal.toString().trim() || 'India',
+              state: stateVal.toString().trim() || '--',
+              district: districtVal.toString().trim() || '--',
+              pinCode: pinCodeVal.toString().trim() || '--',
+              area: districtVal.toString().trim() || '--',
+              phone: phone1Val.toString().trim() || '--',
+              phone2: phone2Val.toString().trim() || '--',
+              email: emailVal.toString().trim() || '--',
+              email2: '--',
+              outstanding: '₹ 0.00',
+              lastOrder: 'Never',
+              partyType: finalPartyType,
+              ownedName: finalPartyType === 'Shop' ? ownedNameVal.toString().trim() : '--',
+              mrName: `${matchedMr.name} (${matchedMr.code})`,
+              mrCode: matchedMr.code,
+              registrationNo: registrationNoVal.toString().trim() || '--',
+              gstNo: gstNoVal.toString().trim() || '--',
+              panNo: panNoVal.toString().trim() || '--',
+              drugLicense: drugLicenseVal.toString().trim() || '--',
+              attachments: '[]',
+              status: 'Active'
+            });
+          }
+        }
+
+        if (consolidatedParties.length === 0) {
+          alert('No valid party records found in the uploaded Excel file.');
+          return;
+        }
+
+        // Display confirmation summary
+        const proceed = window.confirm(`Found ${consolidatedParties.length} parties across ${workbook.SheetNames.length} sheet(s).\n\nDo you want to import them now?`);
+        if (!proceed) return;
+
+        // Post bulk save
+        setPartiesLoading(true);
+        const response = await fetch(`${API_BASE_URL}/api/parties/bulk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(consolidatedParties)
+        });
+
+        if (response.ok) {
+          alert('Import completed successfully!');
+          if (fetchParties) {
+            await fetchParties();
+          }
+          // Also fetch local backend parties if loaded locally:
+          const responseLocal = await fetch(`${API_BASE_URL}/api/parties`);
+          if (responseLocal.ok) {
+            const data = await responseLocal.json();
+            setBackendParties(data);
+          }
+        } else {
+          const errData = await response.json();
+          alert(`Import failed: ${errData.message || errData.error}`);
+        }
+      } catch (err) {
+        console.error('Error during Excel import parsing:', err);
+        alert(`Failed to parse Excel file: ${err.message}`);
+      } finally {
+        setPartiesLoading(false);
+        // Clear file input
+        e.target.value = '';
+      }
+    };
+
+    reader.readAsBinaryString(file);
+  };
 
   useEffect(() => {
     if (!propParties) {
@@ -129,6 +347,7 @@ const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, format
 
   const filteredParties = parties.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          (p.name2 && p.name2.toLowerCase().includes(searchQuery.toLowerCase())) ||
                           p.code.toLowerCase().includes(searchQuery.toLowerCase());
     if (shouldFilterByMr) {
       return matchesSearch && doesPartyBelongToMr(p, mrName, mrCode);
@@ -317,28 +536,50 @@ const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, format
           ))}
         </Menu>
 
-        {/* Add Party button for Admin only */}
+        {/* Add & Import buttons for Admin only */}
         {isAdmin && (
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={onAddPartyClick}
-            sx={{ 
-              bgcolor: '#b71c1c', 
-              color: 'white', 
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 800,
-              fontSize: '0.85rem',
-              py: 1,
-              px: 2.5,
-              '&:hover': {
-                bgcolor: '#8f1414'
-              }
-            }}
-          >
-            Add Party
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+            <Button
+              variant="outlined"
+              onClick={() => setImportDialogOpen(true)}
+              sx={{ 
+                borderColor: '#b71c1c', 
+                color: '#b71c1c', 
+                borderRadius: 2,
+                textTransform: 'none',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                py: 1,
+                px: 2.5,
+                '&:hover': {
+                  bgcolor: '#fff5f5',
+                  borderColor: '#b71c1c'
+                }
+              }}
+            >
+              Import Excel
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={onAddPartyClick}
+              sx={{ 
+                bgcolor: '#b71c1c', 
+                color: 'white', 
+                borderRadius: 2,
+                textTransform: 'none',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                py: 1,
+                px: 2.5,
+                '&:hover': {
+                  bgcolor: '#8f1414'
+                }
+              }}
+            >
+              Add Party
+            </Button>
+          </Box>
         )}
       </Box>
 
@@ -804,6 +1045,75 @@ const PartyList = ({ parties: propParties, mrName, mrCode, formattedDate, format
             sx={{ bgcolor: '#d32f2f', color: 'white', fontWeight: 'bold', '&:hover': { bgcolor: '#b71c1c' } }}
           >
             Log Visit / Actions
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Excel Import Dialog */}
+      <Dialog
+        open={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 3.5, p: 1 } }}
+      >
+        <DialogTitle sx={{ fontWeight: 800, color: '#1e293b', fontSize: '1.2rem', pb: 1, textAlign: 'left' }}>
+          Import Parties from Excel
+        </DialogTitle>
+        <DialogContent sx={{ textAlign: 'left' }}>
+          <Typography variant="body2" sx={{ color: '#64748b', mb: 3, lineHeight: 1.5 }}>
+            Upload an Excel sheet (.xlsx, .xls) containing your party details. The workbook should have sheets named after your MRs, or contain an <strong>UNDER MR</strong> column matching your system MR names.
+          </Typography>
+          
+          <Box sx={{
+            border: '2px dashed #cbd5e1',
+            borderRadius: 3.5,
+            p: 4.5,
+            textAlign: 'center',
+            bgcolor: '#f8fafc',
+            cursor: 'pointer',
+            transition: 'border-color 0.2s ease, background-color 0.2s ease',
+            '&:hover': {
+              borderColor: '#b71c1c',
+              bgcolor: '#fff5f5'
+            }
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          >
+            <Box sx={{ color: '#b71c1c', mb: 1.5 }}>
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+                <polyline points="10 9 9 9 8 9"></polyline>
+              </svg>
+            </Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1e293b' }}>
+              Click to select Excel file
+            </Typography>
+            <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block', mt: 0.5 }}>
+              Supports .xlsx, .xls spreadsheets
+            </Typography>
+          </Box>
+          
+          <input
+            type="file"
+            ref={fileInputRef}
+            style={{ display: 'none' }}
+            accept=".xlsx, .xls"
+            onChange={(e) => {
+              handleExcelImport(e);
+              setImportDialogOpen(false);
+            }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ p: 2, borderTop: '1px solid #f1f5f9' }}>
+          <Button 
+            onClick={() => setImportDialogOpen(false)} 
+            sx={{ color: '#64748b', fontWeight: 'bold' }}
+          >
+            Cancel
           </Button>
         </DialogActions>
       </Dialog>
