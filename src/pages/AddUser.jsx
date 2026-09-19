@@ -100,7 +100,19 @@ const SaveIcon = () => (
   </svg>
 );
 
-const AddUser = ({ editingUser, onSave, onCancel }) => {
+const AddUser = ({ editingUser, onSave, onCancel, currentUserRole }) => {
+  const loggedInUser = (() => {
+    try {
+      const saved = sessionStorage.getItem('homoeolink_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      return null;
+    }
+  })();
+
+  const effectiveRole = currentUserRole || loggedInUser?.role || '';
+  const isMasterAdmin = effectiveRole === 'master_admin' || effectiveRole === 'Master Admin';
+
   // Form state fields
   const [userName, setUserName] = useState('');
   const [dob, setDob] = useState('');
@@ -293,6 +305,10 @@ const AddUser = ({ editingUser, onSave, onCancel }) => {
     }
 
     if (!userRole) { alert('User Role is required.'); return; }
+    if (userRole === 'Admin' && !isMasterAdmin) {
+      alert('Only Master Admin can create or assign Admin user role.');
+      return;
+    }
     if (!department) { alert('Department is required.'); return; }
     if (!loginUsername.trim()) { alert('Login User Name is required.'); return; }
     if (!editingUser && !password) { alert('Password is required.'); return; }
@@ -895,7 +911,7 @@ const AddUser = ({ editingUser, onSave, onCancel }) => {
               <label className="form-label">User Role<span className="required-star">*</span></label>
               <select className="form-select" value={userRole} onChange={e => setUserRole(e.target.value)}>
                 <option value="">Select User Role</option>
-                <option value="Admin">Admin</option>
+                {isMasterAdmin && <option value="Admin">Admin</option>}
                 <option value="Order Processing">Order Processing</option>
                 <option value="Payment Management">Payment Management</option>
                 <option value="Digital User">Digital User</option>

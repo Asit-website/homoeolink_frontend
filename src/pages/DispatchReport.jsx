@@ -310,6 +310,136 @@ const DispatchReport = () => {
   };
   const topPartiesData = getTopPartiesData();
 
+  const getOrderAllAttachments = (o) => {
+    if (!o) return [];
+    const list = [];
+
+    const isValidAttachment = (val) => {
+      if (!val) return false;
+      if (typeof val === 'string') {
+        const s = val.trim();
+        if (s.length < 5) return false;
+        const lower = s.toLowerCase();
+        if (lower === 'attached order photo' || lower === 'attached order document' || lower === 'null' || lower === 'undefined') return false;
+        return true;
+      }
+      if (typeof val === 'object' && val !== null) {
+        const url = val.dataUrl || val.url || val.file;
+        if (url && typeof url === 'string') {
+          const lower = url.trim().toLowerCase();
+          if (lower.length >= 5 && lower !== 'attached order photo' && lower !== 'attached order document' && lower !== 'null' && lower !== 'undefined') {
+            return true;
+          }
+        }
+        if (val.name && typeof val.name === 'string' && val.name.trim().length > 0) return true;
+      }
+      return false;
+    };
+
+    const photos = (Array.isArray(o.photos) && o.photos.length > 0 
+      ? o.photos 
+      : (o.photoUrl ? [o.photoUrl] : [])).filter(isValidAttachment);
+
+    const rawDocs = Array.isArray(o.documents) ? o.documents : (typeof o.documents === 'string' ? (JSON.parse(o.documents) || []) : []);
+    const docs = rawDocs.filter(isValidAttachment);
+
+    let rawInvDocs = [];
+    if (Array.isArray(o.invoices)) {
+      o.invoices.forEach((inv) => {
+        const d = Array.isArray(inv.documents) ? inv.documents : (typeof inv.documents === 'string' ? (JSON.parse(inv.documents) || []) : []);
+        rawInvDocs = rawInvDocs.concat(d);
+      });
+    }
+    const invDocs = rawInvDocs.filter(isValidAttachment);
+
+    const pdfPhotosCount = photos.filter(p => typeof p === 'string' && (p.startsWith('data:application/pdf') || p.toLowerCase().includes('.pdf') || p.startsWith('data:octet-stream'))).length;
+    const imgPhotosCount = photos.length - pdfPhotosCount;
+
+    let pdfIdx = 0;
+    let imgIdx = 0;
+
+    photos.forEach((p, idx) => {
+      const isPdf = typeof p === 'string' && (p.startsWith('data:application/pdf') || p.toLowerCase().includes('.pdf') || p.startsWith('data:octet-stream'));
+      const orderIdStr = o.dbId || o.id;
+      const url = (typeof p === 'string' && (p.startsWith('http://') || p.startsWith('https://'))) ? p : `${API_BASE_URL}/api/orders/${orderIdStr}/photo?index=${idx}`;
+      
+      let label = '';
+      if (isPdf) {
+        pdfIdx++;
+        label = pdfPhotosCount > 1 ? `View PDF ${pdfIdx}` : `View PDF`;
+      } else {
+        imgIdx++;
+        label = imgPhotosCount > 1 ? `View Photo ${imgIdx}` : `View Photo`;
+      }
+      list.push({ url, label });
+    });
+
+    const pdfDocsCount = docs.filter(d => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url || '') : (d || '');
+      const dName = typeof d === 'object' && d !== null ? (d.name || '') : '';
+      const type = typeof d === 'object' && d !== null ? (d.type || '') : '';
+      return (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || dName.toLowerCase().endsWith('.pdf') || type === 'GST' || type === 'GIST';
+    }).length;
+    const otherDocsCount = docs.length - pdfDocsCount;
+
+    let docPdfIdx = 0;
+    let docOtherIdx = 0;
+
+    docs.forEach((d, idx) => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url) : d;
+      const customName = typeof d === 'object' && d !== null && d.name ? d.name.trim() : null;
+      const isPdf = (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || (customName && customName.toLowerCase().endsWith('.pdf')) || (typeof d === 'object' && d !== null && (d.type === 'GST' || d.type === 'GIST'));
+      
+      let label = '';
+      if (customName) {
+        label = customName.toLowerCase().startsWith('view') ? customName : `View ${customName}`;
+      } else if (isPdf) {
+        docPdfIdx++;
+        label = pdfDocsCount > 1 ? `View PDF ${docPdfIdx}` : `View PDF`;
+      } else {
+        docOtherIdx++;
+        label = otherDocsCount > 1 ? `View Document ${docOtherIdx}` : `View Document`;
+      }
+
+      const orderIdStr = o.dbId || o.id;
+      const url = (dUrl && typeof dUrl === 'string' && (dUrl.startsWith('http://') || dUrl.startsWith('https://'))) ? dUrl : `${API_BASE_URL}/api/orders/${orderIdStr}/document?index=${idx}`;
+      list.push({ url, label });
+    });
+
+    const invPdfCount = invDocs.filter(d => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url || '') : (d || '');
+      const dName = typeof d === 'object' && d !== null ? (d.name || '') : '';
+      return (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || dName.toLowerCase().endsWith('.pdf');
+    }).length;
+    const invOtherCount = invDocs.length - invPdfCount;
+
+    let invPdfIdx = 0;
+    let invOtherIdx = 0;
+
+    invDocs.forEach((d, idx) => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url) : d;
+      const customName = typeof d === 'object' && d !== null && d.name ? d.name.trim() : null;
+      const isPdf = (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || (customName && customName.toLowerCase().endsWith('.pdf'));
+
+      let label = '';
+      if (customName) {
+        label = customName.toLowerCase().startsWith('view') ? customName : `View ${customName}`;
+      } else if (isPdf) {
+        invPdfIdx++;
+        label = invPdfCount > 1 ? `View Invoice PDF ${invPdfIdx}` : `View Invoice PDF`;
+      } else {
+        invOtherIdx++;
+        label = invOtherCount > 1 ? `View Invoice Doc ${invOtherIdx}` : `View Invoice Doc`;
+      }
+
+      const orderIdStr = o.dbId || o.id;
+      const url = (dUrl && typeof dUrl === 'string' && (dUrl.startsWith('http://') || dUrl.startsWith('https://'))) ? dUrl : `${API_BASE_URL}/api/orders/${orderIdStr}/document?index=${idx}`;
+      list.push({ url, label });
+    });
+
+    return list;
+  };
+
   // Styled Export to Excel (Similar to Challan style)
   const handleExportExcel = () => {
     if (filteredOrders.length === 0) {
@@ -340,17 +470,13 @@ const DispatchReport = () => {
         </tr>
       `;
 
-      const orderPhotos = Array.isArray(o.photos) && o.photos.length > 0 
-        ? o.photos 
-        : (o.photoUrl ? [o.photoUrl] : []);
+      const allAttachments = getOrderAllAttachments(o);
 
-      if (orderPhotos.length > 0) {
+      if (allAttachments.length > 0) {
         let linksHtml = '';
-        orderPhotos.forEach((pUrl, pIdx) => {
-          const isPdf = pUrl && (pUrl.startsWith('data:application/pdf') || pUrl.toLowerCase().includes('.pdf') || pUrl.startsWith('data:octet-stream'));
-          const label = isPdf ? `Click to View PDF Attachment ${pIdx + 1}` : `Click to View Prescription Photo ${pIdx + 1}`;
+        allAttachments.forEach((att) => {
           linksHtml += `
-            <a href="${API_BASE_URL}/api/orders/${o.dbId || o.id}/photo?index=${pIdx}" target="_blank" style="color: #0d47a1; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif; text-decoration: underline; font-size: 9.5pt; margin-right: 15px;">${label}</a>
+            <a href="${att.url}" target="_blank" style="color: #0d47a1; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif; text-decoration: underline; font-size: 9.5pt; margin-right: 15px;">${att.label}</a>
           `;
         });
 

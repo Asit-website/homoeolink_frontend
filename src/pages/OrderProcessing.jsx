@@ -101,7 +101,7 @@ const mockItemsByOrder = {
   ]
 };
 
-const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, onBack }) => {
+const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, userName, userId, userRole, onBack }) => {
   // Determine active order (fallback to first order if none selected)
   // NOTE: fallback is memoized so its object identity stays stable across renders,
   // otherwise effects depending on `activeOrder` re-run every render -> "Too many re-renders".
@@ -268,7 +268,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     return [];
   });
   const [procRejectionCause, setProcRejectionCause] = useState(activeOrder.rejectionCause || '');
-  const [procRemarks, setProcRemarks] = useState(activeOrder.remarks || '');
+  const [procRemarks, setProcRemarks] = useState(activeOrder.additionalRemarks || '');
   // Date/time when the Order ID was generated (used as PROCESSING DATE & TIME on prints)
   const [procProcessedAt, setProcProcessedAt] = useState(activeOrder.processedAt ? new Date(activeOrder.processedAt) : null);
   // Effect to sync processing states when activeOrder data loads from database
@@ -307,7 +307,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
       }
 
       setProcRejectionCause(activeOrder.rejectionCause || '');
-      setProcRemarks(activeOrder.remarks || '');
+      setProcRemarks(activeOrder.additionalRemarks || '');
       setProcProcessedAt(activeOrder.processedAt ? new Date(activeOrder.processedAt) : null);
       setActivePhotoIndex(0);
       setCropSettings({});
@@ -904,29 +904,33 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
   };
 
   const handlePrintItems = () => {
+    const orderRemarks = activeOrder.remarks || procRemarks || activeOrder.additionalRemarks || '';
     const printWindow = window.open('', '_blank');
     printWindow.document.write(`
       <html>
         <head>
           <title>Order Items list - ${activeOrder.id.split('/')[0]}</title>
           <style>
-            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; color: #1e293b; }
+            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; color: #1e293b; }
             .header-title { font-size: 20px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
-            .header-subtitle { font-size: 12px; color: #64748b; margin-bottom: 24px; text-transform: uppercase; letter-spacing: 0.5px; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 30px; padding: 16px; background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 13px; }
+            .header-subtitle { font-size: 12px; color: #64748b; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 0.5px; }
+            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; padding: 16px; background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 13px; }
             .meta-item { line-height: 1.6; }
             .meta-label { color: #64748b; font-weight: 600; }
             .meta-value { color: #0f172a; font-weight: 700; }
+            .remarks-box { margin-top: 20px; padding: 12px 16px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }
+            .remarks-label { font-weight: 800; color: #1e293b; margin-right: 6px; }
             table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th, td { border: 1px solid #e2e8f0; padding: 12px 10px; text-align: left; font-size: 13px; }
+            th, td { border: 1px solid #e2e8f0; padding: 10px 8px; text-align: left; font-size: 12px; page-break-inside: avoid; }
             th { background-color: #f1f5f9; font-weight: 800; color: #475569; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
             tr:nth-child(even) { background-color: #f8fafc; }
+            @page { margin: 10mm; }
           </style>
         </head>
         <body>
           <div class="header-title">SCD HomoeoLink</div>
           <div class="header-subtitle">Order Items Specification List</div>
-<div class="meta-grid">
+          <div class="meta-grid">
             <div class="meta-item">
               <div><span class="meta-label">Order Reference:</span> <span class="meta-value">${activeOrder.id}</span></div>
               <div><span class="meta-label">Order Date:</span> <span class="meta-value">${activeOrder.date} ${activeOrder.time}</span></div>
@@ -952,7 +956,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
               </tr>
             </thead>
             <tbody>
- ${orderItems.map((item, idx) => `
+              ${orderItems.map((item, idx) => `
                 <tr>
                   <td>${idx + 1}</td>
                   <td style="font-weight: 700">${item.category}</td>
@@ -962,11 +966,18 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   <td>${item.mt}</td>
                   <td style="font-weight: 600">${item.packingSize || item.packing || '-'}</td>
                   <td style="text-align: right; font-weight: 800; color: #dc2626">${item.quantity || item.qty || '-'}</td>
-                  <td style="color: #64748b">${item.remarks}</td>
+                  <td style="color: #64748b">${item.remarks || '-'}</td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
+
+          ${orderRemarks ? `
+            <div class="remarks-box">
+              <span class="remarks-label">ORDER REMARKS:</span> ${orderRemarks}
+            </div>
+          ` : ''}
+
           <script>
             window.onload = function() {
               window.print();
@@ -1023,36 +1034,49 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
     };
 
     const renderPrintFooter = () => {
+      const orderRemarks = activeOrder.remarks || procRemarks || activeOrder.additionalRemarks;
       return (
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff', width: '100%', boxSizing: 'border-box' }}>
-          {/* LEFT: red small text */}
-          <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-            <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
-              *Orders can be submitted via the web portal
-            </Typography>
-            <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
-              no customer signature required.
-            </Typography>
+        <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%', boxSizing: 'border-box' }}>
+          {orderRemarks && (
+            <Box sx={{ px: 2, py: 1, borderTop: '1px dashed #cbd5e1', bgcolor: '#f8fafc', display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+              <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#1e293b', flexShrink: 0 }}>
+                REMARKS:
+              </Typography>
+              <Typography sx={{ fontSize: '9px', fontWeight: 700, color: '#334155', wordBreak: 'break-word' }}>
+                {orderRemarks}
+              </Typography>
+            </Box>
+          )}
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5, borderTop: '1px solid #cbd5e1', bgcolor: '#ffffff', width: '100%', boxSizing: 'border-box' }}>
+            {/* LEFT: red small text */}
+            <Box sx={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+              <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
+                *Orders can be submitted via the web portal
+              </Typography>
+              <Typography sx={{ fontSize: '9px', color: '#dc2626', fontWeight: 700, lineHeight: 1.2 }}>
+                no customer signature required.
+              </Typography>
+            </Box>
+            {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
+            {incFooter && (
+              <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
+                </Typography>
+              </Box>
+            )}
+            {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
+            {incSig && (
+              <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
+                <Typography sx={{ fontSize: '9px', color: '#1e293b', fontWeight: 800, lineHeight: 1.2 }}>
+                  Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
+                </Typography>
+                <Typography sx={{ fontSize: '9px', color: '#64748b', fontWeight: 700, lineHeight: 1.2 }}>
+                  Order Processing: Signature &amp; Stamp
+                </Typography>
+              </Box>
+            )}
           </Box>
-          {/* CENTER: ORDER ID pill (only when Footer checkbox on) */}
-          {incFooter && (
-            <Box sx={{ flexShrink: 0, py: 0.6, px: 2.5, border: '1px solid #cbd5e1', borderRadius: 20, bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-              <Typography sx={{ fontSize: '9px', fontWeight: 900, color: '#0f172a', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                ORDER ID: {procOrderIdPart1 || '-'}/{procOrderIdPart2 || '-'}/{procOrderIdPart3 || '-'}
-              </Typography>
-            </Box>
-          )}
-          {/* RIGHT: lab name + signature text (only when Signature & Stamp checkbox on) */}
-          {incSig && (
-            <Box sx={{ flex: 1, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 0.1 }}>
-              <Typography sx={{ fontSize: '9px', color: '#1e293b', fontWeight: 800, lineHeight: 1.2 }}>
-                Dr. S. C. Deb Homoeo Research Laboratory (Pvt.) Ltd.
-              </Typography>
-              <Typography sx={{ fontSize: '9px', color: '#64748b', fontWeight: 700, lineHeight: 1.2 }}>
-                Order Processing: Signature &amp; Stamp
-              </Typography>
-            </Box>
-          )}
         </Box>
       );
     };
@@ -1798,15 +1822,17 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   body: JSON.stringify({
                     orderNo: generatedId,
                     status: 'approved',
-                    processedAt
+                    processedAt,
+                    processedBy: userName || userId
                   })
                 });
                 if (response.ok) {
+                  const pBy = userName || userId;
                   if (orders && setOrders) {
-                    setOrders(orders.map(o => (o.dbId || o.id) === (activeOrder.dbId || activeOrder.id) ? { ...o, orderNo: generatedId, status: 'Approved' } : o));
+                    setOrders(orders.map(o => (o.dbId || o.id) === (activeOrder.dbId || activeOrder.id) ? { ...o, orderNo: generatedId, status: 'Approved', processedBy: pBy } : o));
                   }
                   if (setSelectedOrder) {
-                    setSelectedOrder(prev => prev ? { ...prev, orderNo: generatedId, status: 'Approved' } : prev);
+                    setSelectedOrder(prev => prev ? { ...prev, orderNo: generatedId, status: 'Approved', processedBy: pBy } : prev);
                   }
                 } else {
                   const err = await response.json();
@@ -2172,8 +2198,18 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                   </Box>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
                     <Typography sx={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600, flexShrink: 0 }}>Remarks</Typography>
-                    <Typography sx={{ fontSize: '0.76rem', color: '#94a3b8', fontWeight: 800, textAlign: 'right' }}>-</Typography>
+                    <Typography sx={{ fontSize: '0.76rem', color: activeOrder.remarks ? '#1e293b' : '#94a3b8', fontWeight: 800, textAlign: 'right' }}>
+                      {activeOrder.remarks || '-'}
+                    </Typography>
                   </Box>
+                  {userRole === 'master_admin' && (
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+                      <Typography sx={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600, flexShrink: 0 }}>Processed By</Typography>
+                      <Typography sx={{ fontSize: '0.76rem', color: activeOrder.processedBy ? '#0d47a1' : '#94a3b8', fontWeight: 800, textAlign: 'right' }}>
+                        {activeOrder.processedBy || '-'}
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
               </Grid>
 
@@ -2462,10 +2498,11 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
                         status: 'approved',
-                        remarks: procRemarks,
+                        additionalRemarks: procRemarks,
                         orderNo: finalId,
                         deptCategory: procOrderIdPart3,
-                        groups: procGroups
+                        groups: procGroups,
+                        processedBy: userName || userId
                       })
                     });
                     if (response.ok) {
@@ -2498,7 +2535,8 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
                       body: JSON.stringify({
                         status: 'cancelled',
                         rejectionCause: procRejectionCause,
-                        remarks: procRejectionCause
+                        additionalRemarks: procRemarks,
+                        processedBy: userName || userId
                       })
                     });
                     if (response.ok) {
@@ -2630,7 +2668,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
           </Box>
         </Box>
 
-        {/* Crop Controls */}
+        {/* Crop Controls Top Bar */}
         <Box sx={{
           display: 'flex',
           alignItems: 'center',
@@ -2638,8 +2676,7 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
           px: 2,
           py: 1,
           bgcolor: '#161616',
-          borderBottom: '1px solid #2a2a2a',
-          flexWrap: 'wrap'
+          borderBottom: '1px solid #2a2a2a'
         }}>
           <FormControlLabel
             control={
@@ -2662,34 +2699,6 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
               >
                 Auto Crop Document
               </Button>
-              {(() => {
-                const area = getCropArea();
-                return (
-                  <Grid container spacing={1} sx={{ maxWidth: 560 }}>
-                    {[
-                      ['Left', 'left', 0, Math.max(area.right - 1, 1)],
-                      ['Top', 'top', 0, Math.max(area.bottom - 1, 1)],
-                      ['Right', 'right', Math.min(area.left + 1, 99), 100],
-                      ['Bottom', 'bottom', Math.min(area.top + 1, 99), 100]
-                    ].map(([label, field, min, max]) => (
-                      <Grid item xs={6} key={field}>
-                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#94a3b8' }}>{label}</Typography>
-                        <Slider
-                          size="small"
-                          value={Math.min(Math.max(area[field], min), max)}
-                          min={min}
-                          max={max}
-                          onChange={(_, value) => {
-                            const next = { ...area, [field]: value };
-                            setCropArea(next);
-                          }}
-                          sx={{ color: '#fca5a5' }}
-                        />
-                      </Grid>
-                    ))}
-                  </Grid>
-                );
-              })()}
               <Button
                 size="small"
                 variant="text"
@@ -2704,13 +2713,68 @@ const OrderProcessing = ({ selectedOrder, setSelectedOrder, orders, setOrders, o
 
         <Box sx={{
           flex: 1,
+          position: 'relative',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
           bgcolor: '#000000',
-          overflow: 'auto',
+          overflow: 'hidden',
           p: 2
         }}>
+          {activeCrop.enabled && (
+            <Paper
+              elevation={8}
+              sx={{
+                position: 'absolute',
+                top: 16,
+                left: 16,
+                zIndex: 20,
+                width: 260,
+                bgcolor: 'rgba(15, 23, 42, 0.88)',
+                backdropFilter: 'blur(8px)',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
+                borderRadius: 2,
+                p: 2,
+                color: '#ffffff',
+                boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+              }}
+            >
+              <Typography variant="caption" sx={{ fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', mb: 1 }}>
+                Crop Controls
+              </Typography>
+              {(() => {
+                const area = getCropArea();
+                return (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%' }}>
+                    {[
+                      ['Left', 'left', 0, Math.max(area.right - 1, 1)],
+                      ['Top', 'top', 0, Math.max(area.bottom - 1, 1)],
+                      ['Right', 'right', Math.min(area.left + 1, 99), 100],
+                      ['Bottom', 'bottom', Math.min(area.top + 1, 99), 100]
+                    ].map(([label, field, min, max]) => (
+                      <Box key={field} sx={{ width: '100%' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.1 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 700, color: '#e2e8f0', fontSize: '0.78rem' }}>{label}</Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 700, color: '#fca5a5', fontSize: '0.78rem' }}>{Math.min(Math.max(area[field], min), max)}%</Typography>
+                        </Box>
+                        <Slider
+                          size="small"
+                          value={Math.min(Math.max(area[field], min), max)}
+                          min={min}
+                          max={max}
+                          onChange={(_, value) => {
+                            const next = { ...area, [field]: value };
+                            setCropArea(next);
+                          }}
+                          sx={{ color: '#fca5a5', width: '100%', py: 0.4 }}
+                        />
+                      </Box>
+                    ))}
+                  </Box>
+                );
+              })()}
+            </Paper>
+          )}
           {(() => {
             const isPdf = currentPhoto?.startsWith('data:application/pdf') || currentPhoto?.toLowerCase().includes('.pdf') || currentPhoto?.startsWith('data:octet-stream');
             if (isPdf) {

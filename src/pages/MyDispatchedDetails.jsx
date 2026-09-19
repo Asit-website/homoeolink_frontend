@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -18,61 +18,128 @@ import {
   DialogContent,
   Grid,
   Chip,
+  Select,
+  MenuItem,
   Pagination,
   Divider
 } from '@mui/material';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import dayjs from 'dayjs';
 
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import CloseIcon from '@mui/icons-material/Close';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import { API_BASE_URL } from '../config';
 import ReceiptIcon from '@mui/icons-material/Receipt';
 import FilePresentIcon from '@mui/icons-material/FilePresent';
 
 export default function MyDispatchedDetails({ orders = [], parties = [], mrs = [], userName, userId, userRole }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [fromDate, setFromDate] = useState(null);
+  const [toDate, setToDate] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [showSinglePreview, setShowSinglePreview] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [fetchedOrders, setFetchedOrders] = useState([]);
+  const [totalOrders, setTotalOrders] = useState(0);
   const rowsPerPage = 10;
 
-  // 1. Filter orders that have been dispatched (either partially or fully)
-  const dispatchedOrders = useMemo(() => {
-    return orders.filter(order => {
-      const isDispatched = order.status === 'Dispatched from Company';
-      if (!isDispatched) return false;
-      if (userRole === 'digital_user') {
-        // Digital users can only see their own dispatches
-        return order.dispatchedBy === userName || order.dispatchedBy === userId;
+  const handleViewOrder = async (order) => {
+    setSelectedOrder(order);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/orders/${order.dbId || order.id}`);
+      if (res.ok) {
+        const fullOrder = await res.json();
+        setSelectedOrder(fullOrder);
       }
-      // Admins/Master Admins see all dispatches
-      return true;
-    });
-  }, [orders, userRole, userName, userId]);
+    } catch (err) {
+      console.error("Failed to fetch full order details in MyDispatchedDetails:", err);
+    }
+  };
 
-  // 2. Apply search query filter
-  const filteredOrders = useMemo(() => {
-    if (!searchQuery.trim()) return dispatchedOrders;
-    const query = searchQuery.toLowerCase();
-    return dispatchedOrders.filter(order => {
-      const orderNo = (order.orderNo || '').toLowerCase();
-      const dbId = `SCDORD${String(order.dbId || order.id).padStart(3, '0')}`.toLowerCase();
-      const partyName = (order.partyName || '').toLowerCase();
-      const mrName = (order.mrName || '').toLowerCase();
-      const invoiceNo = (order.invoiceNo || '').toLowerCase();
-      return orderNo.includes(query) || dbId.includes(query) || partyName.includes(query) || mrName.includes(query) || invoiceNo.includes(query);
-    });
-  }, [dispatchedOrders, searchQuery]);
+  const getGroupsList = (order) => {
+    if (!order) return [];
+    let groups = order.groups;
+    if (groups && typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch (e) { groups = null; }
+    }
+    return Array.isArray(groups) ? groups : [];
+  };
 
-  // 3. Pagination handling
-  const paginatedOrders = useMemo(() => {
-    const startIndex = (currentPage - 1) * rowsPerPage;
-    return filteredOrders.slice(startIndex, startIndex + rowsPerPage);
-  }, [filteredOrders, currentPage]);
+  const getDispatchCategory = (order) => {
+    if (!order) return '—';
+    const st = (order.status || '').trim();
+    if (st !== 'Dispatched from Company') {
+      return '—';
+    }
 
-  const totalPages = Math.ceil(filteredOrders.length / rowsPerPage);
+    let sendDetails = order.sendThroughDetails;
+    if (sendDetails && typeof sendDetails === 'string') {
+      try { sendDetails = JSON.parse(sendDetails); } catch (e) { sendDetails = {}; }
+    }
+    sendDetails = sendDetails || {};
+
+    if (sendDetails.finalDispatched === true) {
+      return 'Final Dispatch';
+    }
+    if (sendDetails.finalDispatched === false) {
+      return 'Part Dispatch';
+    }
+
+    const groups = getGroupsList(order);
+    if (groups.length > 0) {
+      const dispatchedGroups = groups.filter(g => g && (g.dispatched === true || g.selected === true));
+      if (dispatchedGroups.length > 0) {
+        if (dispatchedGroups.length === groups.length) {
+          return 'Final Dispatch';
+        }
+        return 'Part Dispatch';
+      }
+    }
+
+    return 'Part Dispatch';
+  };
+
+  useEffect(() => {
+    const fetchDispatched = async () => {
+      try {
+        const params = new URLSearchParams();
+        params.append('status', 'Dispatched from Company');
+        const hasClientFilter = Boolean(fromDate || toDate || selectedCategory || searchQuery);
+        if (hasClientFilter) {
+          params.append('limit', 1000);
+        } else {
+          params.append('page', currentPage);
+          params.append('limit', rowsPerPage);
+        }
+        if (searchQuery) params.append('search', searchQuery);
+        if (userRole === 'digital_user' && (userName || userId)) {
+          params.append('dispatchedBy', userName || userId);
+        }
+
+        const res = await fetch(`${API_BASE_URL}/api/orders?${params.toString()}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.orders)) {
+            setFetchedOrders(data.orders);
+            setTotalOrders(data.totalOrders ?? data.orders.length);
+          } else if (Array.isArray(data)) {
+            setFetchedOrders(data);
+            setTotalOrders(data.length);
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching dispatched orders:', err);
+      }
+    };
+    fetchDispatched();
+  }, [currentPage, searchQuery, fromDate, toDate, selectedCategory, userRole, userName, userId]);
 
   const formatOrderNoForDisplay = (order) => {
     if (!order) return '';
@@ -82,10 +149,103 @@ export default function MyDispatchedDetails({ orders = [], parties = [], mrs = [
     return `SCDORD${String(order.dbId || order.id).padStart(3, '0')}`;
   };
 
-  const getGroupsList = (order) => {
-    if (!order) return [];
-    return Array.isArray(order.groups) ? order.groups : [];
+  const orderMatchesSearch = (order, query) => {
+    if (!query || !query.trim()) return true;
+    const q = query.trim().toLowerCase();
+
+    const orderNoStr = formatOrderNoForDisplay(order).toLowerCase();
+    if (orderNoStr.includes(q)) return true;
+    if (String(order.id || order.dbId || '').toLowerCase().includes(q)) return true;
+
+    if ((order.partyName || '').toLowerCase().includes(q)) return true;
+    if ((order.mrName || '').toLowerCase().includes(q)) return true;
+
+    if ((order.invoiceNo || '').toLowerCase().includes(q)) return true;
+
+    const invoicesList = Array.isArray(order.invoices) ? order.invoices : [];
+    if (invoicesList.some(inv => inv && inv.invoiceNo && String(inv.invoiceNo).toLowerCase().includes(q))) {
+      return true;
+    }
+
+    let groups = order.groups;
+    if (typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch { groups = []; }
+    }
+    if (Array.isArray(groups)) {
+      if (groups.some(g => g && g.invoiceNo && String(g.invoiceNo).toLowerCase().includes(q))) {
+        return true;
+      }
+    }
+
+    return false;
   };
+
+  const orderMatchesDateRange = (order, fromDate, toDate) => {
+    if (!fromDate && !toDate) return true;
+
+    const start = fromDate ? dayjs(fromDate).startOf('day') : null;
+    const end = toDate ? dayjs(toDate).endOf('day') : null;
+
+    const isDateInRange = (dateVal) => {
+      if (!dateVal) return false;
+      const d = dayjs(dateVal);
+      if (!d.isValid()) return false;
+      if (start && d.isBefore(start, 'day')) return false;
+      if (end && d.isAfter(end, 'day')) return false;
+      return true;
+    };
+
+    if (isDateInRange(order.date)) return true;
+    if (isDateInRange(order.createdAt)) return true;
+    if (isDateInRange(order.updatedAt)) return true;
+    if (isDateInRange(order.invoiceDate)) return true;
+
+    if (Array.isArray(order.invoices) && order.invoices.length > 0) {
+      const hasMatchingInvoice = order.invoices.some(inv => 
+        isDateInRange(inv.invoiceDate) || isDateInRange(inv.createdAt) || isDateInRange(inv.updatedAt)
+      );
+      if (hasMatchingInvoice) return true;
+    }
+
+    let groups = order.groups;
+    if (typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch { groups = []; }
+    }
+    if (Array.isArray(groups) && groups.length > 0) {
+      const hasMatchingGroup = groups.some(g => 
+        isDateInRange(g.challanDate) || isDateInRange(g.invoiceDate)
+      );
+      if (hasMatchingGroup) return true;
+    }
+
+    return false;
+  };
+
+  const displayOrders = useMemo(() => {
+    let list = fetchedOrders.length > 0 ? fetchedOrders : orders.filter(o => o.status === 'Dispatched from Company');
+    if (searchQuery) {
+      list = list.filter(o => orderMatchesSearch(o, searchQuery));
+    }
+    if (selectedCategory) {
+      list = list.filter(o => getDispatchCategory(o) === selectedCategory);
+    }
+    if (fromDate || toDate) {
+      list = list.filter(o => orderMatchesDateRange(o, fromDate, toDate));
+    }
+    return list;
+  }, [fetchedOrders, orders, searchQuery, selectedCategory, fromDate, toDate]);
+
+  const isClientFiltered = Boolean(fromDate || toDate || selectedCategory || searchQuery);
+  const totalCount = isClientFiltered ? displayOrders.length : totalOrders;
+  const totalPages = Math.max(1, Math.ceil(totalCount / rowsPerPage));
+  const visibleOrders = useMemo(() => {
+    if (isClientFiltered) {
+      const start = (currentPage - 1) * rowsPerPage;
+      return displayOrders.slice(start, start + rowsPerPage);
+    }
+    return displayOrders;
+  }, [displayOrders, currentPage, rowsPerPage, isClientFiltered]);
+
 
   const getDocumentsList = (order) => {
     if (!order) return [];
@@ -156,37 +316,116 @@ export default function MyDispatchedDetails({ orders = [], parties = [], mrs = [
       </Box>
 
       {/* Filter Card */}
-      <Paper sx={{ p: 3, border: '1px solid #e2e8f0', borderRadius: 3.5, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', mb: 4 }}>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-          <TextField
-            size="small"
-            placeholder="Search by Order ID, Party Name, MR Name or Invoice..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            sx={{ maxWidth: 450, flexGrow: 1 }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
-                </InputAdornment>
-              ),
-              endAdornment: searchQuery && (
-                <InputAdornment position="end">
-                  <IconButton size="small" onClick={() => { setSearchQuery(''); setCurrentPage(1); }}>
-                    <ClearIcon sx={{ fontSize: 18 }} />
-                  </IconButton>
-                </InputAdornment>
-              )
-            }}
-          />
-          <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600, ml: 'auto' }}>
-            Found {filteredOrders.length} dispatched orders
-          </Typography>
-        </Box>
-      </Paper>
+      <LocalizationProvider dateAdapter={AdapterDayjs}>
+        <Paper sx={{ p: 3, border: '1px solid #e2e8f0', borderRadius: 3.5, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', mb: 4 }}>
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+            <TextField
+              size="small"
+              placeholder="Search by Order ID, Party Name, MR Name or Invoice..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              sx={{ minWidth: 320, flexGrow: 1 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
+                  </InputAdornment>
+                ),
+                endAdornment: searchQuery && (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => { setSearchQuery(''); setCurrentPage(1); }}>
+                      <ClearIcon sx={{ fontSize: 18 }} />
+                    </IconButton>
+                  </InputAdornment>
+                )
+              }}
+            />
+
+            {/* Date Fields */}
+            <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+              <DatePicker
+                label="From Date"
+                value={fromDate}
+                onChange={(val) => { setFromDate(val); setCurrentPage(1); }}
+                slotProps={{
+                  textField: {
+                    size: 'small',
+                    sx: { 
+                      '& .MuiOutlinedInput-root': { borderRadius: 2.5, fontSize: '0.82rem', width: '150px' }
+                    }
+                  }
+                }}
+              />
+              <Typography sx={{ color: '#94a3b8', fontSize: '0.78rem', fontWeight: 600 }}>to</Typography>
+              <DatePicker
+                label="To Date"
+                value={toDate}
+                onChange={(val) => { setToDate(val); setCurrentPage(1); }}
+                slotProps={{
+                  textField: {
+                    size: 'small',
+                    sx: { 
+                      '& .MuiOutlinedInput-root': { borderRadius: 2.5, fontSize: '0.82rem', width: '150px' }
+                    }
+                  }
+                }}
+              />
+            </Box>
+
+            {/* Category Select */}
+            <Select
+              value={selectedCategory}
+              onChange={(e) => { setSelectedCategory(e.target.value); setCurrentPage(1); }}
+              displayEmpty
+              size="small"
+              sx={{
+                borderRadius: 2.5,
+                fontSize: '0.82rem',
+                minWidth: '150px',
+                textAlign: 'left'
+              }}
+            >
+              <MenuItem value="">Select Category</MenuItem>
+              <MenuItem value="Part Dispatch">Part Dispatch</MenuItem>
+              <MenuItem value="Final Dispatch">Final Dispatch</MenuItem>
+            </Select>
+
+            {(searchQuery || selectedCategory || fromDate || toDate) && (
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('');
+                  setFromDate(null);
+                  setToDate(null);
+                  setCurrentPage(1);
+                }}
+                sx={{
+                  borderColor: '#cbd5e1',
+                  color: '#475569',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  borderRadius: 2.5,
+                  textTransform: 'none',
+                  height: 38,
+                  px: 2,
+                  '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                }}
+              >
+                Clear
+              </Button>
+            )}
+
+            <Typography variant="body2" sx={{ color: '#64748b', fontWeight: 600, ml: 'auto' }}>
+              Found {totalOrders || displayOrders.length} dispatched orders
+            </Typography>
+          </Box>
+        </Paper>
+      </LocalizationProvider>
 
       {/* Orders Table */}
       <TableContainer component={Paper} sx={{ border: '1px solid #e2e8f0', borderRadius: 3.5, boxShadow: 'none', overflow: 'hidden' }}>
@@ -198,18 +437,19 @@ export default function MyDispatchedDetails({ orders = [], parties = [], mrs = [
               <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Party Name</TableCell>
               <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Invoice No.</TableCell>
               <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Total Amount</TableCell>
+              <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Category</TableCell>
               <TableCell align="center" sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Action</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {paginatedOrders.length === 0 ? (
+            {displayOrders.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
                   <Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No dispatched orders found.</Typography>
                 </TableCell>
               </TableRow>
             ) : (
-              paginatedOrders.map((order) => {
+              visibleOrders.map((order) => {
                 const details = getSendThroughDetails(order);
                 const isFinal = details.finalDispatched === true;
                 
@@ -243,10 +483,56 @@ export default function MyDispatchedDetails({ orders = [], parties = [], mrs = [
                     <TableCell sx={{ fontWeight: 700, color: '#16a34a', fontSize: '0.82rem' }}>
                       ₹{displayTotalAmount.toFixed(2)}
                     </TableCell>
+                    <TableCell>
+                      {(() => {
+                        const cat = getDispatchCategory(order);
+                        if (cat === 'Final Dispatch') {
+                          return (
+                            <Chip
+                              label="Final Dispatch"
+                              size="small"
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: '0.7rem',
+                                height: 24,
+                                borderRadius: '6px',
+                                px: 0.5,
+                                bgcolor: '#e0f2fe',
+                                color: '#0369a1',
+                                border: '1px solid #bae6fd'
+                              }}
+                            />
+                          );
+                        }
+                        if (cat === 'Part Dispatch') {
+                          return (
+                            <Chip
+                              label="Part Dispatch"
+                              size="small"
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: '0.7rem',
+                                height: 24,
+                                borderRadius: '6px',
+                                px: 0.5,
+                                bgcolor: '#fef3c7',
+                                color: '#b45309',
+                                border: '1px solid #fde68a'
+                              }}
+                            />
+                          );
+                        }
+                        return (
+                          <Typography sx={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600 }}>
+                            —
+                          </Typography>
+                        );
+                      })()}
+                    </TableCell>
                     <TableCell align="center">
                       <IconButton
                         size="small"
-                        onClick={() => setSelectedOrder(order)}
+                        onClick={() => handleViewOrder(order)}
                         sx={{ color: '#64748b', '&:hover': { color: '#0f172a', bgcolor: '#f1f5f9' } }}
                       >
                         <VisibilityIcon sx={{ fontSize: 18 }} />

@@ -4,7 +4,7 @@ import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Chip, IconButton, TextField,
   Select, MenuItem, InputAdornment, Drawer, Grid, Button, Dialog,
-  DialogTitle, DialogContent, DialogActions, Divider
+  DialogTitle, DialogContent, DialogActions, Divider, Pagination, CircularProgress
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -77,6 +77,9 @@ const MyOrders = ({ mrCode }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [totalOrders, setTotalOrders] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [showGroupsPopup, setShowGroupsPopup] = useState(false);
 
@@ -165,41 +168,67 @@ const MyOrders = ({ mrCode }) => {
     }
   }, [selectedOrder, photoIndex]);
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const url = mrCode 
-          ? `${API_BASE_URL}/api/orders?mrCode=${mrCode}`
-          : `${API_BASE_URL}/api/orders`;
-        const response = await fetch(url);
-        if (response.ok) {
-          const data = await response.json();
-          setOrders(data);
-        }
-      } catch (err) {
-        console.error('Error fetching orders in MyOrders:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchOrders();
-  }, [mrCode]);
-
-  const filtered = orders.filter(o => {
-    const matchSearch = !search || 
-      o.id.toLowerCase().includes(search.toLowerCase()) || 
-      (o.orderNo && o.orderNo.toLowerCase().includes(search.toLowerCase())) || 
-      o.partyName.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = !statusFilter || o.status === statusFilter;
-    return matchSearch && matchStatus;
+  const [statusCounts, setStatusCounts] = useState({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    dispatchedLab: 0,
+    dispatchedCompany: 0,
+    cancelled: 0
   });
 
-  const stats = {
-    total: orders.length,
-    pending: orders.filter(o => o.status === 'Pending').length,
-    approved: orders.filter(o => o.status === 'Approved').length,
-    dispatched: orders.filter(o => o.status === 'Dispatched from Lab').length,
-    delivered: orders.filter(o => o.status === 'Dispatched from Company').length,
+  const fetchOrders = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      params.append('page', page);
+      params.append('limit', rowsPerPage);
+      if (mrCode) params.append('mrCode', mrCode);
+      if (search) params.append('search', search);
+      if (statusFilter) params.append('status', statusFilter);
+
+      const url = `${API_BASE_URL}/api/orders?${params.toString()}`;
+      const response = await fetch(url);
+      if (response.ok) {
+        const data = await response.json();
+        if (data && Array.isArray(data.orders)) {
+          setOrders(data.orders);
+          setTotalOrders(data.totalOrders ?? data.orders.length);
+          if (data.statusCounts) {
+            setStatusCounts(data.statusCounts);
+          }
+        } else if (Array.isArray(data)) {
+          setOrders(data);
+          setTotalOrders(data.length);
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching orders in MyOrders:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOrders();
+  }, [mrCode, page, rowsPerPage, search, statusFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter]);
+
+  const handleViewOrder = async (order) => {
+    setSelectedOrder(order);
+    setPhotoIndex(0);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/orders/${order.dbId || order.id}`);
+      if (res.ok) {
+        const fullOrder = await res.json();
+        setSelectedOrder(fullOrder);
+      }
+    } catch (err) {
+      console.error("Failed to fetch full order details:", err);
+    }
   };
 
   return (
@@ -213,10 +242,10 @@ const MyOrders = ({ mrCode }) => {
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
         {[
-          { label: 'TOTAL ORDERS', value: stats.total, color: '#0d47a1', bg: '#e3f2fd', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#0d47a1' }} /> },
-          { label: 'PENDING', value: stats.pending, color: '#ea580c', bg: '#fff7ed', icon: <CalendarTodayIcon sx={{ fontSize: 22, color: '#ea580c' }} /> },
-          { label: 'APPROVED', value: stats.approved, color: '#16a34a', bg: '#f0fdf4', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#16a34a' }} /> },
-          { label: 'DISPATCHED FROM LAB', value: stats.dispatched, color: '#2563eb', bg: '#eff6ff', icon: <LocalShippingIcon sx={{ fontSize: 22, color: '#2563eb' }} /> },
+          { label: 'TOTAL ORDERS', value: statusCounts.total || totalOrders, color: '#0d47a1', bg: '#e3f2fd', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#0d47a1' }} /> },
+          { label: 'PENDING', value: statusCounts.pending, color: '#ea580c', bg: '#fff7ed', icon: <CalendarTodayIcon sx={{ fontSize: 22, color: '#ea580c' }} /> },
+          { label: 'APPROVED', value: statusCounts.approved, color: '#16a34a', bg: '#f0fdf4', icon: <ReceiptLongIcon sx={{ fontSize: 22, color: '#16a34a' }} /> },
+          { label: 'DISPATCHED FROM LAB', value: statusCounts.dispatchedLab, color: '#2563eb', bg: '#eff6ff', icon: <LocalShippingIcon sx={{ fontSize: 22, color: '#2563eb' }} /> },
         ].map((s, i) => (
           <Card key={i} sx={{ border: '1px solid #e2e8f0', borderRadius: 2 }}>
             <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: '16px !important', px: 2 }}>
@@ -278,7 +307,26 @@ const MyOrders = ({ mrCode }) => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {filtered.map((order) => (
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                  <CircularProgress size={36} sx={{ color: '#d32f2f' }} />
+                  <Typography sx={{ mt: 1.5, color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                    Loading your orders...
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            ) : orders.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                  <ReceiptLongIcon sx={{ fontSize: 40, color: '#cbd5e1', mb: 1 }} />
+                  <Typography sx={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                    No orders found
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            ) : (
+              orders.map((order) => (
               <TableRow key={order.id} sx={{ '&:last-child td': { border: 0 }, '&:hover': { bgcolor: '#f8fafc' } }}>
                 <TableCell sx={{ fontWeight: 800, color: order.orderNo === 'Pending' ? '#ea580c' : '#d32f2f', fontSize: '0.85rem' }}>{getCleanOrderNo(order.orderNo)}</TableCell>
                 <TableCell>
@@ -298,22 +346,47 @@ const MyOrders = ({ mrCode }) => {
                   <Chip label={order.status} size="small" sx={{ fontWeight: 700, fontSize: '0.72rem', ...getStatusStyles(order.status) }} />
                 </TableCell>
                 <TableCell align="center">
-                  <IconButton onClick={() => { setSelectedOrder(order); setPhotoIndex(0); }} sx={{ color: '#0d47a1', '&:hover': { bgcolor: '#e3f2fd' } }}>
+                  <IconButton onClick={() => handleViewOrder(order)} sx={{ color: '#0d47a1', '&:hover': { bgcolor: '#e3f2fd' } }}>
                     <VisibilityIcon sx={{ fontSize: 18 }} />
                   </IconButton>
                 </TableCell>
               </TableRow>
-            ))}
-            {filtered.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
-                  <Typography sx={{ color: '#94a3b8', fontWeight: 600 }}>No orders found</Typography>
-                </TableCell>
-              </TableRow>
-            )}
+            )))}
           </TableBody>
         </Table>
       </TableContainer>
+
+      {/* Pagination Footer */}
+      <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+        <Typography sx={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 600 }}>
+          Showing {totalOrders > 0 ? (page - 1) * rowsPerPage + 1 : 0} to {Math.min(page * rowsPerPage, totalOrders)} of {totalOrders} entries
+        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Pagination
+            count={Math.max(1, Math.ceil(totalOrders / rowsPerPage))}
+            page={page}
+            onChange={(e, val) => setPage(val)}
+            size="small"
+            sx={{
+              '& .MuiPaginationItem-root': { borderRadius: 1.5, fontSize: '0.75rem', fontWeight: 700 },
+              '& .Mui-selected': { bgcolor: '#d32f2f !important', color: 'white !important' }
+            }}
+          />
+          <Select
+            value={rowsPerPage}
+            size="small"
+            onChange={(e) => {
+              setRowsPerPage(parseInt(e.target.value));
+              setPage(1);
+            }}
+            sx={{ borderRadius: 1.5, fontSize: '0.75rem', fontWeight: 700, height: 32, minWidth: '90px' }}
+          >
+            <MenuItem value={10}>10 / page</MenuItem>
+            <MenuItem value={25}>25 / page</MenuItem>
+            <MenuItem value={50}>50 / page</MenuItem>
+          </Select>
+        </Box>
+      </Box>
 
       <Drawer anchor="right" open={!!selectedOrder} onClose={() => setSelectedOrder(null)} PaperProps={{ sx: { width: { xs: '100%', sm: 480 }, bgcolor: '#ffffff' } }}>
         {selectedOrder && (

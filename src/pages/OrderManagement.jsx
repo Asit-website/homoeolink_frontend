@@ -36,7 +36,8 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
-  DialogActions
+  DialogActions,
+  CircularProgress
 } from '@mui/material';
 import drScdLogoImg from '../assets/dr.scdebs-logo.png';
 import PlaceOrder from './PlaceOrder';
@@ -214,6 +215,15 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   };
 
   const [orders, setOrders] = useState([]);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [statusCounts, setStatusCounts] = useState({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    dispatchedLab: 0,
+    dispatchedCompany: 0,
+    cancelled: 0
+  });
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dispatchSectionOrder, setDispatchSectionOrder] = useState(null);
@@ -285,14 +295,77 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     fetchParties();
   }, []);
 
+  // Search & Filter states (All Orders / Processing)
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedMR, setSelectedMR] = useState('');
+  const [selectedParty, setSelectedParty] = useState('');
+  const [mrSearchQuery, setMrSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState(null);
+  const [toDate, setToDate] = useState(null);
+
+  // Search & Filter states (Tracking Orders)
+  const [trackSearchTerm, setTrackSearchTerm] = useState('');
+  const [trackStatus, setTrackStatus] = useState('');
+  const [trackFromDate, setTrackFromDate] = useState(null);
+  const [trackToDate, setTrackToDate] = useState(null);
+
+  // Pagination States
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [trackPage, setTrackPage] = useState(1);
+  const [trackRowsPerPage, setTrackRowsPerPage] = useState(10);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedStatus, selectedCategory, selectedMR, selectedParty, fromDate, toDate]);
+
+  useEffect(() => {
+    setTrackPage(1);
+  }, [trackSearchTerm, trackStatus, trackFromDate, trackToDate]);
+
   // ── Fetch Orders from backend ──────────────────────────────────────────────
-  const fetchOrders = async () => {
+  const fetchOrders = async (overridePage, overrideLimit) => {
     setOrdersLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/orders`);
+      const isTracking = activeMenu === 'tracking_orders';
+      const pageToFetch = overridePage ?? (isTracking ? trackPage : currentPage);
+      const limitToFetch = overrideLimit ?? (isTracking ? trackRowsPerPage : rowsPerPage);
+
+      const params = new URLSearchParams();
+      params.append('page', pageToFetch);
+      params.append('limit', limitToFetch);
+
+      if (isTracking) {
+        params.append('sort', 'latest');
+        if (trackSearchTerm) params.append('search', trackSearchTerm);
+        if (trackStatus) params.append('status', trackStatus);
+        if (trackFromDate) params.append('fromDate', dayjs(trackFromDate).format('YYYY-MM-DD'));
+        if (trackToDate) params.append('toDate', dayjs(trackToDate).format('YYYY-MM-DD'));
+      } else {
+        if (searchTerm) params.append('search', searchTerm);
+        if (selectedStatus) params.append('status', selectedStatus);
+        if (selectedMR) params.append('mrName', selectedMR);
+        if (selectedMrCode) params.append('mrCode', selectedMrCode);
+        if (selectedParty) params.append('partyName', selectedParty);
+        if (fromDate) params.append('fromDate', dayjs(fromDate).format('YYYY-MM-DD'));
+        if (toDate) params.append('toDate', dayjs(toDate).format('YYYY-MM-DD'));
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/orders?${params.toString()}`);
       if (response.ok) {
         const data = await response.json();
-        setOrders(data);
+        if (data && Array.isArray(data.orders)) {
+          setOrders(data.orders);
+          setTotalOrders(data.totalOrders ?? data.orders.length);
+          if (data.statusCounts) {
+            setStatusCounts(data.statusCounts);
+          }
+        } else if (Array.isArray(data)) {
+          setOrders(data);
+          setTotalOrders(data.length);
+        }
       }
     } catch (error) {
       console.error('Error fetching orders from backend:', error);
@@ -320,7 +393,11 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     if (['challan_list', 'challan_entry'].includes(activeMenu)) {
       fetchChallans();
     }
-  }, [activeMenu]);
+  }, [
+    activeMenu,
+    currentPage, rowsPerPage, searchTerm, selectedStatus, selectedMR, selectedParty, fromDate, toDate,
+    trackPage, trackRowsPerPage, trackSearchTerm, trackStatus, trackFromDate, trackToDate
+  ]);
 
   const [users, setUsers] = useState([]);
 
@@ -450,34 +527,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     });
   };
 
-  // Search & Filter states (All Orders / Processing)
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('');
-  const [selectedMR, setSelectedMR] = useState('');
-  const [selectedParty, setSelectedParty] = useState('');
-  const [mrSearchQuery, setMrSearchQuery] = useState('');
-  const [fromDate, setFromDate] = useState(null);
-  const [toDate, setToDate] = useState(null);
 
-  // Search & Filter states (Tracking Orders)
-  const [trackSearchTerm, setTrackSearchTerm] = useState('');
-  const [trackStatus, setTrackStatus] = useState('');
-  const [trackFromDate, setTrackFromDate] = useState(null);
-  const [trackToDate, setTrackToDate] = useState(null);
-
-  // Pagination States
-  const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [trackPage, setTrackPage] = useState(1);
-  const [trackRowsPerPage, setTrackRowsPerPage] = useState(10);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedStatus, selectedMR, selectedParty, fromDate, toDate]);
-
-  useEffect(() => {
-    setTrackPage(1);
-  }, [trackSearchTerm, trackStatus, trackFromDate, trackToDate]);
 
 
 
@@ -531,6 +581,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   const handleClearFilters = () => {
     setSearchTerm('');
     setSelectedStatus('');
+    setSelectedCategory('');
     setSelectedMR('');
     setSelectedParty('');
     setFromDate(null);
@@ -583,6 +634,49 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       .filter(Boolean)
   ])].sort();
 
+  const getGroupsList = (order) => {
+    let groups = order?.groups;
+    if (groups && typeof groups === 'string') {
+      try { groups = JSON.parse(groups); } catch (e) { groups = null; }
+    }
+    if (!Array.isArray(groups)) groups = [];
+    return groups;
+  };
+
+  const getDispatchCategory = (order) => {
+    if (!order) return '—';
+    const st = (order.status || '').trim();
+    if (st !== 'Dispatched from Company') {
+      return '—';
+    }
+
+    let sendDetails = order.sendThroughDetails;
+    if (sendDetails && typeof sendDetails === 'string') {
+      try { sendDetails = JSON.parse(sendDetails); } catch (e) { sendDetails = {}; }
+    }
+    sendDetails = sendDetails || {};
+
+    if (sendDetails.finalDispatched === true) {
+      return 'Final Dispatch';
+    }
+    if (sendDetails.finalDispatched === false) {
+      return 'Part Dispatch';
+    }
+
+    const groups = getGroupsList(order);
+    if (groups.length > 0) {
+      const dispatchedGroups = groups.filter(g => g && (g.dispatched === true || g.selected === true));
+      if (dispatchedGroups.length > 0) {
+        if (dispatchedGroups.length === groups.length) {
+          return 'Final Dispatch';
+        }
+        return 'Part Dispatch';
+      }
+    }
+
+    return 'Part Dispatch';
+  };
+
   const getOrderSerial = (order) => {
     const base = (order.orderNo || order.id || '');
     const firstPart = String(base).includes('/') ? String(base).split('/')[0] : String(base);
@@ -597,12 +691,28 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
   };
 
   const filteredOrders = orders.filter(order => {
-    const matchesSearch = 
-      order.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (order.mrName && order.mrName.toLowerCase().includes(searchTerm.toLowerCase()));
+    const q = (searchTerm || '').toLowerCase().trim();
+
+    const invoicesList = Array.isArray(order.invoices) ? order.invoices : [];
+    const hasInvoiceMatch = invoicesList.some(inv => inv && inv.invoiceNo && String(inv.invoiceNo).toLowerCase().includes(q));
+
+    let groupsList = order.groups;
+    if (typeof groupsList === 'string') {
+      try { groupsList = JSON.parse(groupsList); } catch { groupsList = []; }
+    }
+    const hasGroupInvoiceMatch = Array.isArray(groupsList) && groupsList.some(g => g && g.invoiceNo && String(g.invoiceNo).toLowerCase().includes(q));
+
+    const matchesSearch = !q ||
+      (order.id && String(order.id).toLowerCase().includes(q)) ||
+      (order.orderNo && String(order.orderNo).toLowerCase().includes(q)) ||
+      (order.invoiceNo && String(order.invoiceNo).toLowerCase().includes(q)) ||
+      hasInvoiceMatch ||
+      hasGroupInvoiceMatch ||
+      (order.partyName && String(order.partyName).toLowerCase().includes(q)) ||
+      (order.mrName && String(order.mrName).toLowerCase().includes(q));
     
     const matchesStatus = selectedStatus === '' || order.status === selectedStatus;
+    const matchesCategory = selectedCategory === '' || getDispatchCategory(order) === selectedCategory;
     const matchesMR = !selectedMR || 
       (order.mrName || '').toLowerCase().includes(selectedMR.toLowerCase()) ||
       (order.mrCode && selectedMrCode && String(order.mrCode).toLowerCase() === selectedMrCode.toLowerCase());
@@ -619,7 +729,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
       }
     }
     
-    return matchesSearch && matchesStatus && matchesMR && matchesParty && matchesDate;
+    return matchesSearch && matchesStatus && matchesCategory && matchesMR && matchesParty && matchesDate;
   }).sort((a, b) => {
     const aPending = String(a.status || '').toLowerCase() === 'pending';
     const bPending = String(b.status || '').toLowerCase() === 'pending';
@@ -632,10 +742,12 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
 
   // Filter Orders logic (Tracking Orders)
   const filteredTrackingOrders = orders.filter(order => {
-    const matchesSearch = 
-      order.id.toLowerCase().includes(trackSearchTerm.toLowerCase()) ||
-      order.partyName.toLowerCase().includes(trackSearchTerm.toLowerCase()) ||
-      (order.mrName && order.mrName.toLowerCase().includes(trackSearchTerm.toLowerCase()));
+    const q = (trackSearchTerm || '').toLowerCase().trim();
+    const matchesSearch = !q ||
+      (order.id && String(order.id).toLowerCase().includes(q)) ||
+      (order.orderNo && String(order.orderNo).toLowerCase().includes(q)) ||
+      (order.partyName && String(order.partyName).toLowerCase().includes(q)) ||
+      (order.mrName && String(order.mrName).toLowerCase().includes(q));
     
     const matchesStatus = trackStatus === '' || order.status === trackStatus;
     
@@ -651,7 +763,145 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     }
     
     return matchesSearch && matchesStatus && matchesDate;
+  }).sort((a, b) => {
+    const timeA = getOrderTimestamp(a) || (a.dbId || 0);
+    const timeB = getOrderTimestamp(b) || (b.dbId || 0);
+    if (timeA !== timeB) {
+      return timeB - timeA;
+    }
+    return getOrderSerial(b) - getOrderSerial(a);
   });
+
+  const getOrderAllAttachments = (o) => {
+    if (!o) return [];
+    const list = [];
+
+    const isValidOrderAttachment = (val) => {
+      if (!val) return false;
+      if (typeof val === 'string') {
+        const s = val.trim();
+        if (s.length < 5) return false;
+        const lower = s.toLowerCase();
+        if (lower === 'attached order photo' || lower === 'attached order document' || lower === 'null' || lower === 'undefined') return false;
+        return true;
+      }
+      if (typeof val === 'object' && val !== null) {
+        if (val.type === 'GST' || val.type === 'GIST' || val.isDispatchDoc) return false;
+        const url = val.dataUrl || val.url || val.file;
+        if (url && typeof url === 'string') {
+          const lower = url.trim().toLowerCase();
+          if (lower.length >= 5 && lower !== 'attached order photo' && lower !== 'attached order document' && lower !== 'null' && lower !== 'undefined') {
+            return true;
+          }
+        }
+        if (val.name && typeof val.name === 'string' && val.name.trim().length > 0) return true;
+      }
+      return false;
+    };
+
+    const photos = (Array.isArray(o.photos) && o.photos.length > 0 
+      ? o.photos 
+      : (o.photoUrl ? [o.photoUrl] : [])).filter(isValidOrderAttachment);
+
+    const rawDocs = Array.isArray(o.documents) ? o.documents : (typeof o.documents === 'string' ? (JSON.parse(o.documents) || []) : []);
+    const docs = rawDocs.filter(isValidOrderAttachment);
+
+    const pdfPhotosCount = photos.filter(p => typeof p === 'string' && (p.startsWith('data:application/pdf') || p.toLowerCase().includes('.pdf') || p.startsWith('data:octet-stream'))).length;
+    const imgPhotosCount = photos.length - pdfPhotosCount;
+
+    let pdfIdx = 0;
+    let imgIdx = 0;
+
+    photos.forEach((p, idx) => {
+      const isPdf = typeof p === 'string' && (p.startsWith('data:application/pdf') || p.toLowerCase().includes('.pdf') || p.startsWith('data:octet-stream'));
+      const orderIdStr = o.dbId || o.id;
+      const url = (typeof p === 'string' && (p.startsWith('http://') || p.startsWith('https://'))) ? p : `${API_BASE_URL}/api/orders/${orderIdStr}/photo?index=${idx}`;
+      
+      let label = '';
+      if (isPdf) {
+        pdfIdx++;
+        label = pdfPhotosCount > 1 ? `View PDF ${pdfIdx}` : `View PDF`;
+      } else {
+        imgIdx++;
+        label = imgPhotosCount > 1 ? `View Photo ${imgIdx}` : `View Photo`;
+      }
+      list.push({ url, label });
+    });
+
+    const pdfDocsCount = docs.filter(d => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url || '') : (d || '');
+      const dName = typeof d === 'object' && d !== null ? (d.name || '') : '';
+      return (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || dName.toLowerCase().endsWith('.pdf');
+    }).length;
+    const otherDocsCount = docs.length - pdfDocsCount;
+
+    let docPdfIdx = 0;
+    let docOtherIdx = 0;
+
+    docs.forEach((d, idx) => {
+      const dUrl = typeof d === 'object' && d !== null ? (d.dataUrl || d.url) : d;
+      const customName = typeof d === 'object' && d !== null && d.name ? d.name.trim() : null;
+      const isPdf = (typeof dUrl === 'string' && (dUrl.startsWith('data:application/pdf') || dUrl.toLowerCase().includes('.pdf'))) || (customName && customName.toLowerCase().endsWith('.pdf'));
+      
+      let label = '';
+      if (customName) {
+        label = customName.toLowerCase().startsWith('view') ? customName : `View ${customName}`;
+      } else if (isPdf) {
+        docPdfIdx++;
+        label = pdfDocsCount > 1 ? `View PDF ${docPdfIdx}` : `View PDF`;
+      } else {
+        docOtherIdx++;
+        label = otherDocsCount > 1 ? `View Document ${docOtherIdx}` : `View Document`;
+      }
+
+      const orderIdStr = o.dbId || o.id;
+      const url = (dUrl && typeof dUrl === 'string' && (dUrl.startsWith('http://') || dUrl.startsWith('https://'))) ? dUrl : `${API_BASE_URL}/api/orders/${orderIdStr}/document?index=${idx}`;
+      list.push({ url, label });
+    });
+
+    return list;
+  };
+
+  const fetchFullMatchingOrders = async (isTracking = false) => {
+    try {
+      const params = new URLSearchParams();
+      if (isTracking) {
+        if (trackSearchTerm) params.append('search', trackSearchTerm);
+        if (trackStatus) params.append('status', trackStatus);
+        if (trackFromDate) params.append('fromDate', dayjs(trackFromDate).format('YYYY-MM-DD'));
+        if (trackToDate) params.append('toDate', dayjs(trackToDate).format('YYYY-MM-DD'));
+      } else {
+        if (searchTerm) params.append('search', searchTerm);
+        if (selectedStatus) params.append('status', selectedStatus);
+        if (selectedMR) params.append('mrName', selectedMR);
+        if (selectedMrCode) params.append('mrCode', selectedMrCode);
+        if (selectedParty) params.append('partyName', selectedParty);
+        if (fromDate) params.append('fromDate', dayjs(fromDate).format('YYYY-MM-DD'));
+        if (toDate) params.append('toDate', dayjs(toDate).format('YYYY-MM-DD'));
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/orders?${params.toString()}`);
+      if (response.ok) {
+        const data = await response.json();
+        return Array.isArray(data) ? data : (data.orders || []);
+      }
+    } catch (error) {
+      console.error('Error fetching full orders for export:', error);
+    }
+    return orders;
+  };
+
+  const handleExportOrdersExcelAsync = async (isTracking = false) => {
+    if (showToast) showToast('Preparing full Excel report...', 'info');
+    const targetOrders = await fetchFullMatchingOrders(isTracking);
+    handleExportOrdersExcel(targetOrders);
+  };
+
+  const handleExportOrdersPDFAsync = async (isTracking = false) => {
+    if (showToast) showToast('Preparing full PDF report...', 'info');
+    const targetOrders = await fetchFullMatchingOrders(isTracking);
+    handleExportOrdersPDF(targetOrders);
+  };
 
   const handleExportOrdersExcel = (targetOrders) => {
     if (!targetOrders || targetOrders.length === 0) {
@@ -701,17 +951,13 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
         </tr>
       `;
 
-      const orderPhotos = Array.isArray(o.photos) && o.photos.length > 0 
-        ? o.photos 
-        : (o.photoUrl ? [o.photoUrl] : []);
+      const allAttachments = getOrderAllAttachments(o);
 
-      if (orderPhotos.length > 0) {
+      if (allAttachments.length > 0) {
         let linksHtml = '';
-        orderPhotos.forEach((pUrl, pIdx) => {
-          const isPdf = pUrl && (pUrl.startsWith('data:application/pdf') || pUrl.toLowerCase().includes('.pdf') || pUrl.startsWith('data:octet-stream'));
-          const label = isPdf ? `Click to View PDF Attachment ${pIdx + 1}` : `Click to View Prescription Photo ${pIdx + 1}`;
+        allAttachments.forEach((att) => {
           linksHtml += `
-            <a href="${API_BASE_URL}/api/orders/${o.dbId || o.id}/photo?index=${pIdx}" target="_blank" style="color: #0d47a1; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif; text-decoration: underline; font-size: 9.5pt; margin-right: 15px;">${label}</a>
+            <a href="${att.url}" target="_blank" style="color: #0d47a1; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif; text-decoration: underline; font-size: 9.5pt; margin-right: 15px;">${att.label}</a>
           `;
         });
 
@@ -910,13 +1156,13 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
               <td colspan="6" style="border: 1px solid #cbd5e1; padding: 10px 15px 14px 40px; background-color: #fcfcfc;">
         `;
 
+        const allAttachments = getOrderAllAttachments(o);
+
         // Attachments
-        if (orderPhotos.length > 0) {
+        if (allAttachments.length > 0) {
           let linksHtml = '';
-          orderPhotos.forEach((pUrl, pIdx) => {
-            const isPdfFile = pUrl && (pUrl.startsWith('data:application/pdf') || pUrl.toLowerCase().includes('.pdf'));
-            const label = isPdfFile ? `View PDF ${pIdx + 1}` : `View Photo ${pIdx + 1}`;
-            linksHtml += `<a href="${API_BASE_URL}/api/orders/${o.dbId || o.id}/photo?index=${pIdx}" target="_blank" style="color: #1e293b; font-weight: bold; text-decoration: underline; font-size: 8pt; margin-right: 12px;">${label}</a>`;
+          allAttachments.forEach((att) => {
+            linksHtml += `<a href="${att.url}" target="_blank" style="color: #1e293b; font-weight: bold; text-decoration: underline; font-size: 8pt; margin-right: 12px;">${att.label}</a>`;
           });
           rowsHtml += `<div style="margin-bottom: 8px; font-size: 8pt;"><span style="font-weight: 700; color: #475569; text-transform: uppercase;">Attachments: </span>${linksHtml}</div>`;
         }
@@ -1094,15 +1340,6 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
     }
   };
 
-  const getGroupsList = (order) => {
-    let groups = order?.groups;
-    if (groups && typeof groups === 'string') {
-      try { groups = JSON.parse(groups); } catch (e) { groups = null; }
-    }
-    if (!Array.isArray(groups)) groups = [];
-    return groups;
-  };
-
 
   return (
     <LocalizationProvider dateAdapter={AdapterDayjs}>
@@ -1140,7 +1377,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           }}
           onLogout={onLogout}
           role={userRole || 'deo'}
-          orderCount={orders.length}
+          orderCount={totalOrders}
         />
       </Box>
 
@@ -1677,6 +1914,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
           ) : activeMenu === 'add_user' ? (
             <AddUser 
               editingUser={editingUser}
+              currentUserRole={userRole}
               onSave={async (savedUser) => {
                 try {
                   const roleMapping = {
@@ -1749,6 +1987,9 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
               setSelectedOrder={setSelectedOrder}
               orders={orders}
               setOrders={setOrders}
+              userName={userName}
+              userId={userId}
+              userRole={userRole}
               onBack={() => {
                 fetchOrders();
                 navigateMenu('order_management');
@@ -2060,10 +2301,10 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                   </Box>
                   <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
                     <Button variant="outlined" startIcon={<FileDownloadIcon />}
-                      onClick={() => handleExportOrdersExcel(filteredTrackingOrders)}
+                      onClick={() => handleExportOrdersExcelAsync(true)}
                       sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Export Excel</Button>
                     <Button variant="outlined" startIcon={<FileDownloadIcon />}
-                      onClick={() => handleExportOrdersPDF(filteredTrackingOrders)}
+                      onClick={() => handleExportOrdersPDFAsync(true)}
                       sx={{ borderColor: '#cbd5e1', color: '#475569', fontSize: '0.8rem', fontWeight: 700, borderRadius: 2.5, textTransform: 'none', px: 2, '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' } }}>Export PDF</Button>
                     <Button variant="outlined" startIcon={<RefreshIcon />}
                       onClick={() => fetchOrders()}
@@ -2077,11 +2318,11 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                 {/* Stats Cards — Dynamic from backend */}
                 <Box sx={{ display: 'flex', gap: 2.5, flexWrap: 'wrap', width: '100%', mb: 4 }}>
                   {[
-                    { title: 'Total Orders',   value: orders.length,                                         color: '#2563eb', icon: <DescriptionIcon />,    bg: 'rgba(37,99,235,0.08)' },
-                    { title: 'Pending',        value: orders.filter(o => o.status === 'Pending').length,     color: '#ea580c', icon: <AccessTimeIcon />,      bg: 'rgba(234,88,12,0.08)' },
-                    { title: 'Approved',       value: orders.filter(o => o.status === 'Approved').length,    color: '#16a34a', icon: <TaskAltIcon />,         bg: 'rgba(22,163,74,0.08)' },
-                    { title: 'Dispatched from Lab', value: orders.filter(o => o.status === 'Dispatched from Lab').length,  color: '#2563eb', icon: <LocalShippingIcon />,   bg: 'rgba(37,99,235,0.08)' },
-                    { title: 'Cancelled',      value: orders.filter(o => o.status === 'Cancelled').length,   color: '#dc2626', icon: <BlockIcon />,           bg: 'rgba(220,38,38,0.08)' },
+                    { title: 'Total Orders',   value: statusCounts.total,                                         color: '#2563eb', icon: <DescriptionIcon />,    bg: 'rgba(37,99,235,0.08)' },
+                    { title: 'Pending',        value: statusCounts.pending,                                       color: '#ea580c', icon: <AccessTimeIcon />,      bg: 'rgba(234,88,12,0.08)' },
+                    { title: 'Approved',       value: statusCounts.approved,                                      color: '#16a34a', icon: <TaskAltIcon />,         bg: 'rgba(22,163,74,0.08)' },
+                    { title: 'Dispatched from Lab', value: statusCounts.dispatchedLab,                            color: '#2563eb', icon: <LocalShippingIcon />,   bg: 'rgba(37,99,235,0.08)' },
+                    { title: 'Cancelled',      value: statusCounts.cancelled,                                     color: '#dc2626', icon: <BlockIcon />,           bg: 'rgba(220,38,38,0.08)' },
                   ].map(card => (
                     <Box key={card.title} sx={{ flex: { xs: '1 1 100%', sm: '1 1 45%', md: '1 1 0px' }, minWidth: '160px' }}>
                       <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 3, boxShadow: 'none', height: '100%' }}>
@@ -2173,7 +2414,26 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {filteredTrackingOrders.slice((trackPage - 1) * trackRowsPerPage, trackPage * trackRowsPerPage).map(order => (
+                          {ordersLoading ? (
+                            <TableRow>
+                              <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
+                                <CircularProgress size={36} sx={{ color: '#d32f2f' }} />
+                                <Typography sx={{ mt: 1.5, color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                                  Loading tracking orders...
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          ) : orders.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
+                                <ReceiptLongIcon sx={{ fontSize: 40, color: '#cbd5e1', mb: 1 }} />
+                                <Typography sx={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                                  No orders found
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            orders.map(order => (
                             <TableRow key={order.id} hover
                               sx={{ cursor: 'pointer', '&:last-child td': { border: 0 }, bgcolor: selectedOrder?.id === order.id ? 'rgba(211,47,47,0.03)' : 'transparent' }}
                             >
@@ -2208,7 +2468,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                                 </IconButton>
                               </TableCell>
                             </TableRow>
-                          ))}
+                          )))}
                         </TableBody>
                       </Table>
                     </TableContainer>
@@ -2216,11 +2476,11 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                     {/* Pagination */}
                     <Box sx={{ p: 2.5, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                       <Typography sx={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 600 }}>
-                        Showing {filteredTrackingOrders.length > 0 ? (trackPage - 1) * trackRowsPerPage + 1 : 0} to {Math.min(trackPage * trackRowsPerPage, filteredTrackingOrders.length)} of {filteredTrackingOrders.length} entries
+                        Showing {totalOrders > 0 ? (trackPage - 1) * trackRowsPerPage + 1 : 0} to {Math.min(trackPage * trackRowsPerPage, totalOrders)} of {totalOrders} entries
                       </Typography>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                         <Pagination
-                          count={Math.ceil(filteredTrackingOrders.length / trackRowsPerPage)}
+                          count={Math.max(1, Math.ceil(totalOrders / trackRowsPerPage))}
                           page={trackPage}
                           onChange={(e, val) => setTrackPage(val)}
                           size="small"
@@ -2411,91 +2671,91 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                 </Box>
 
                 {/* Action buttons — right side of heading */}
-                 <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                   <Button
-                     variant="outlined"
-                     startIcon={<FileDownloadIcon />}
-                     onClick={() => handleExportOrdersExcel(filteredOrders)}
-                     sx={{
-                       borderColor: '#cbd5e1',
-                       color: '#475569',
-                       fontSize: '0.8rem',
-                       fontWeight: 700,
-                       borderRadius: 2.5,
-                       textTransform: 'none',
-                       px: 2,
-                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
-                     }}
-                   >
-                     Export Excel
-                   </Button>
+                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button
+                      variant="outlined"
+                      startIcon={<FileDownloadIcon />}
+                      onClick={() => handleExportOrdersExcelAsync(false)}
+                      sx={{
+                        borderColor: '#cbd5e1',
+                        color: '#475569',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        borderRadius: 2.5,
+                        textTransform: 'none',
+                        px: 2,
+                        '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                      }}
+                    >
+                      Export Excel
+                    </Button>
+
+                    <Button
+                      variant="outlined"
+                      startIcon={<FileDownloadIcon />}
+                      onClick={() => handleExportOrdersPDFAsync(false)}
+                      sx={{
+                        borderColor: '#cbd5e1',
+                        color: '#475569',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        borderRadius: 2.5,
+                        textTransform: 'none',
+                        px: 2,
+                        '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                      }}
+                    >
+                      Export PDF
+                    </Button>
+
+                    <Button
+                      variant="outlined"
+                      startIcon={<RefreshIcon />}
+                      onClick={() => fetchOrders()}
+                      sx={{
+                        borderColor: '#cbd5e1',
+                        color: '#475569',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        borderRadius: 2.5,
+                        textTransform: 'none',
+                        px: 2,
+                        '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                      }}
+                    >
+                      Refresh
+                    </Button>
 
                    <Button
-                     variant="outlined"
-                     startIcon={<FileDownloadIcon />}
-                     onClick={() => handleExportOrdersPDF(filteredOrders)}
+                     variant="contained"
+                     startIcon={<AddIcon />}
+                     onClick={handlePlaceNewOrder}
                      sx={{
-                       borderColor: '#cbd5e1',
-                       color: '#475569',
+                       bgcolor: '#d32f2f',
+                       color: 'white',
                        fontSize: '0.8rem',
-                       fontWeight: 700,
+                       fontWeight: 800,
                        borderRadius: 2.5,
                        textTransform: 'none',
-                       px: 2,
-                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                       px: 2.5,
+                       boxShadow: 'none',
+                       '&:hover': { bgcolor: '#b71c1c', boxShadow: 'none' }
                      }}
                    >
-                     Export PDF
+                     Place New Order
                    </Button>
+                 </Box>
+               </Box>
 
-                   <Button
-                     variant="outlined"
-                     startIcon={<RefreshIcon />}
-                     onClick={() => fetchOrders()}
-                     sx={{
-                       borderColor: '#cbd5e1',
-                       color: '#475569',
-                       fontSize: '0.8rem',
-                       fontWeight: 700,
-                       borderRadius: 2.5,
-                       textTransform: 'none',
-                       px: 2,
-                       '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
-                     }}
-                   >
-                     Refresh
-                   </Button>
-
-                  <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={handlePlaceNewOrder}
-                    sx={{
-                      bgcolor: '#d32f2f',
-                      color: 'white',
-                      fontSize: '0.8rem',
-                      fontWeight: 800,
-                      borderRadius: 2.5,
-                      textTransform: 'none',
-                      px: 2.5,
-                      boxShadow: 'none',
-                      '&:hover': { bgcolor: '#b71c1c', boxShadow: 'none' }
-                    }}
-                  >
-                    Place New Order
-                  </Button>
-                </Box>
-              </Box>
-
-              {/* Section B: Stats Summary Cards (Stretched perfectly full width) */}
-              <Box sx={{ display: 'flex', gap: 2.5, flexWrap: 'wrap', width: '100%', mb: 4.5 }}>
-                {[
-                  { title: 'Total Orders',     value: ordersLoading ? '…' : orders.length.toLocaleString(),                                        sub: 'All Time',           color: '#2563eb', icon: <DescriptionIcon />,   bg: 'rgba(37, 99, 235, 0.08)' },
-                  { title: 'Pending Approval', value: ordersLoading ? '…' : orders.filter(o => o.status === 'Pending').length.toLocaleString(),   sub: 'Awaiting Approval',  color: '#ea580c', icon: <AccessTimeIcon />,     bg: 'rgba(234, 88, 12, 0.08)' },
-                  { title: 'Approved Orders',  value: ordersLoading ? '…' : orders.filter(o => o.status === 'Approved').length.toLocaleString(),  sub: 'This Month',         color: '#16a34a', icon: <TaskAltIcon />,        bg: 'rgba(22, 163, 74, 0.08)' },
-                  { title: 'Dispatched from Lab Orders',value: ordersLoading ? '…' : orders.filter(o => o.status === 'Dispatched from Lab').length.toLocaleString(),sub: 'This Month',         color: '#2563eb', icon: <LocalShippingIcon />,  bg: 'rgba(37, 99, 235, 0.08)' },
-                  { title: 'Cancelled Orders', value: ordersLoading ? '…' : orders.filter(o => o.status === 'Cancelled').length.toLocaleString(), sub: 'This Month',         color: '#dc2626', icon: <BlockIcon />,          bg: 'rgba(220, 38, 38, 0.08)' }
-                ].map(card => (
+               {/* Section B: Stats Summary Cards (Stretched perfectly full width) */}
+               <Box sx={{ display: 'flex', gap: 2.5, flexWrap: 'wrap', width: '100%', mb: 4.5 }}>
+                 {[
+                   { title: 'Total Orders',     value: ordersLoading ? '…' : statusCounts.total.toLocaleString(),                                        sub: 'All Time',           color: '#2563eb', icon: <DescriptionIcon />,   bg: 'rgba(37, 99, 235, 0.08)' },
+                   { title: 'Pending Approval', value: ordersLoading ? '…' : statusCounts.pending.toLocaleString(),                                      sub: 'Awaiting Approval',  color: '#ea580c', icon: <AccessTimeIcon />,     bg: 'rgba(234, 88, 12, 0.08)' },
+                   { title: 'Approved Orders',  value: ordersLoading ? '…' : statusCounts.approved.toLocaleString(),                                     sub: 'This Month',         color: '#16a34a', icon: <TaskAltIcon />,        bg: 'rgba(22, 163, 74, 0.08)' },
+                   { title: 'Dispatched from Lab Orders',value: ordersLoading ? '…' : statusCounts.dispatchedLab.toLocaleString(),                        sub: 'This Month',         color: '#2563eb', icon: <LocalShippingIcon />,  bg: 'rgba(37, 99, 235, 0.08)' },
+                   { title: 'Cancelled Orders', value: ordersLoading ? '…' : statusCounts.cancelled.toLocaleString(),                                    sub: 'This Month',         color: '#dc2626', icon: <BlockIcon />,          bg: 'rgba(220, 38, 38, 0.08)' }
+                 ].map(card => (
                   <Box key={card.title} sx={{ flex: { xs: '1 1 100%', sm: '1 1 45%', md: '1 1 0px' }, minWidth: '180px' }}>
                     <Card sx={{ border: '1px solid #e2e8f0', borderRadius: 3.5, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.01)', height: '100%' }}>
                       <CardContent sx={{ p: 2.2, display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -2614,6 +2874,26 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                       <MenuItem value="Cancelled">Cancelled</MenuItem>
                     </Select>
 
+                    {/* Category select (shown for digital_user) */}
+                    {userRole === 'digital_user' && (
+                      <Select
+                        value={selectedCategory}
+                        onChange={(e) => setSelectedCategory(e.target.value)}
+                        displayEmpty
+                        size="small"
+                        sx={{
+                          borderRadius: 2.5,
+                          fontSize: '0.82rem',
+                          minWidth: '150px',
+                          textAlign: 'left'
+                        }}
+                      >
+                        <MenuItem value="">Select Category</MenuItem>
+                        <MenuItem value="Part Dispatch">Part Dispatch</MenuItem>
+                        <MenuItem value="Final Dispatch">Final Dispatch</MenuItem>
+                      </Select>
+                    )}
+
                     {/* MR Filter select */}
                     <Select
                       value={selectedMR}
@@ -2686,11 +2966,33 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                           <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>MR Name</TableCell>
                           <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Party Name</TableCell>
                           <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Status</TableCell>
+                          {userRole === 'digital_user' && (
+                            <TableCell sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Category</TableCell>
+                          )}
                           <TableCell align="center" sx={{ color: '#475569', fontWeight: 800, fontSize: '0.78rem', py: 2 }}>Action</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {filteredOrders.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage).map((order) => (
+                        {ordersLoading ? (
+                          <TableRow>
+                            <TableCell colSpan={userRole === 'digital_user' ? 7 : 6} align="center" sx={{ py: 8 }}>
+                              <CircularProgress size={36} sx={{ color: '#d32f2f' }} />
+                              <Typography sx={{ mt: 1.5, color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                                Loading orders...
+                              </Typography>
+                            </TableCell>
+                          </TableRow>
+                        ) : filteredOrders.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={userRole === 'digital_user' ? 7 : 6} align="center" sx={{ py: 8 }}>
+                              <ReceiptLongIcon sx={{ fontSize: 40, color: '#cbd5e1', mb: 1 }} />
+                              <Typography sx={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+                                No orders found
+                              </Typography>
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          filteredOrders.map((order) => (
                           <TableRow key={order.id} hover sx={{ '&:last-child td, &:last-child th': { border: 0 } }}>
                             <TableCell sx={{ fontWeight: 800, color: '#d32f2f', fontSize: '0.82rem' }}>
                               {formatOrderNoForDisplay(order)}
@@ -2730,15 +3032,72 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                                 }}
                               />
                             </TableCell>
+                            {userRole === 'digital_user' && (
+                              <TableCell>
+                                {(() => {
+                                  const cat = getDispatchCategory(order);
+                                  if (cat === 'Final Dispatch') {
+                                    return (
+                                      <Chip
+                                        label="Final Dispatch"
+                                        size="small"
+                                        sx={{
+                                          fontWeight: 800,
+                                          fontSize: '0.7rem',
+                                          height: 24,
+                                          borderRadius: '6px',
+                                          px: 0.5,
+                                          bgcolor: '#e0f2fe',
+                                          color: '#0369a1',
+                                          border: '1px solid #bae6fd'
+                                        }}
+                                      />
+                                    );
+                                  }
+                                  if (cat === 'Part Dispatch') {
+                                    return (
+                                      <Chip
+                                        label="Part Dispatch"
+                                        size="small"
+                                        sx={{
+                                          fontWeight: 800,
+                                          fontSize: '0.7rem',
+                                          height: 24,
+                                          borderRadius: '6px',
+                                          px: 0.5,
+                                          bgcolor: '#fef3c7',
+                                          color: '#b45309',
+                                          border: '1px solid #fde68a'
+                                        }}
+                                      />
+                                    );
+                                  }
+                                  return (
+                                    <Typography sx={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600 }}>
+                                      —
+                                    </Typography>
+                                  );
+                                })()}
+                              </TableCell>
+                            )}
                             <TableCell align="center">
                               <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.5 }}>
                                 {userRole !== 'digital_user' && (
                                   <IconButton 
                                     size="small" 
-                                    onClick={() => {
+                                    onClick={async () => {
                                       setSelectedOrder(order);
                                       setTrackingPanelOpen(true);
                                       navigateMenu('tracking_orders');
+                                      try {
+                                        const res = await fetch(`${API_BASE_URL}/api/orders/${order.dbId || order.id}`);
+                                        if (res.ok) {
+                                          const fullOrder = await res.json();
+                                          setSelectedOrder(fullOrder);
+                                        }
+                                      } catch (e) {
+                                        console.error('Error fetching full order details:', e);
+                                      }
                                     }}
                                     sx={{ color: '#64748b', '&:hover': { color: '#0f172a', bgcolor: '#f1f5f9' } }}
                                   >
@@ -2750,13 +3109,26 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                                   return (
                                     <IconButton 
                                       size="small" 
-                                      onClick={() => {
+                                      onClick={async () => {
                                         if (userRole === 'digital_user') {
                                           setDispatchSectionOrder(order);
                                           navigateMenu('dispatch_section');
                                         } else {
                                           setSelectedOrder(order);
                                           navigateMenu('order_processing');
+                                        }
+                                        try {
+                                          const res = await fetch(`${API_BASE_URL}/api/orders/${order.dbId || order.id}`);
+                                          if (res.ok) {
+                                            const fullOrder = await res.json();
+                                            if (userRole === 'digital_user') {
+                                              setDispatchSectionOrder(fullOrder);
+                                            } else {
+                                              setSelectedOrder(fullOrder);
+                                            }
+                                          }
+                                        } catch (e) {
+                                          console.error('Error fetching full order for dispatch/processing:', e);
                                         }
                                       }}
                                       disabled={isDisabled}
@@ -2782,7 +3154,7 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                               </Box>
                             </TableCell>
                           </TableRow>
-                        ))}
+                        )))}
                       </TableBody>
                     </Table>
                   </TableContainer>
@@ -2798,12 +3170,12 @@ const OrderManagement = ({ userId, userName, userPhotoUrl, userRole, paymentMana
                     gap: 2
                   }}>
                     <Typography sx={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 600 }}>
-                      Showing {filteredOrders.length > 0 ? (currentPage - 1) * rowsPerPage + 1 : 0} to {Math.min(currentPage * rowsPerPage, filteredOrders.length)} of {filteredOrders.length} entries
+                      Showing {totalOrders > 0 ? (currentPage - 1) * rowsPerPage + 1 : 0} to {Math.min(currentPage * rowsPerPage, totalOrders)} of {totalOrders} entries
                     </Typography>
 
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5 }}>
                       <Pagination
-                        count={Math.ceil(filteredOrders.length / rowsPerPage)}
+                        count={Math.max(1, Math.ceil(totalOrders / rowsPerPage))}
                         page={currentPage}
                         onChange={(e, val) => setCurrentPage(val)}
                         size="small"

@@ -33,6 +33,7 @@ import CustomNotification from '../components/CustomNotification';
 
 const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName, mrCode }) => {
   const [attachedFiles, setAttachedFiles] = useState([]);
+  const [viewFile, setViewFile] = useState(null);
   const [notification, setNotification] = useState({ open: false, title: '', message: '', type: 'success', onClose: null });
 
   const [bioProducts, setBioProducts] = useState([]);
@@ -115,42 +116,26 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
 
   const extractPackSizeFromName = (name) => {
     if (!name) return '';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length < 2) return '';
-    
-    const lastPart = parts[parts.length - 1].toUpperCase();
-    const secondLastPart = parts[parts.length - 2].toUpperCase();
-    
-    if (['ML', 'GM', 'GMS'].includes(lastPart) && !isNaN(parseFloat(secondLastPart))) {
-      return (secondLastPart + lastPart.toLowerCase()).replace('gms', 'gm');
-    }
-    
-    const match = lastPart.match(/^(\d+(?:\.\d+)?)\s*(ML|GM|GMS|G)$/);
+    const match = name.match(/(\d+(?:\.\d+)?)\s*(ML|GM|GMS|G|KG|L|LTR)\b/i);
     if (match) {
-      return (match[1] + match[2].toLowerCase()).replace('gms', 'gm').replace('g', 'gm');
+      const num = match[1];
+      let unit = match[2].toLowerCase();
+      if (unit === 'gms' || unit === 'g') unit = 'gm';
+      return `${num}${unit}`;
     }
-    
     return '';
   };
 
   const mapPatentPackSize = (size) => {
     if (!size) return '';
-    const s = size.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (s.includes('15ml') || s === '15ml') return '15ml';
-    if (s.includes('30ml') || s === '30ml') return '30ml';
-    if (s.includes('100ml') || s === '100ml') return '100ml';
-    if (s.includes('450ml') || s === '450ml') return '450ml';
-    if (s.includes('25gm') || s === '25gm') return '25gm';
-    if (s.includes('100gm') || s === '100gm') return '100gm';
-    if (s.includes('500gm') || s === '500gm') return '500gm';
-    
-    if (s.includes('15')) return '15ml';
-    if (s.includes('30')) return '30ml';
-    if (s.includes('100')) return '100ml';
-    if (s.includes('450')) return '450ml';
-    if (s.includes('25')) return '25gm';
-    if (s.includes('500')) return '500gm';
-    return size;
+    const clean = size.trim().toLowerCase().replace(/\s+/g, '');
+    const match = clean.match(/^(\d+(?:\.\d+)?)\s*(ml|gm|g)$/);
+    if (match) {
+      const num = match[1];
+      const unit = match[2] === 'g' ? 'gm' : match[2];
+      return `${num}${unit}`;
+    }
+    return size.trim();
   };
   const getItemOptions = (category) => {
     if (!category) return [];
@@ -210,6 +195,9 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
     return defaultSizes;
   };
 
+  // Remembered packing size per category (Only applicable to Bio, Dilution, and MT; NOT Patent)
+  const [categoryPackSizes, setCategoryPackSizes] = useState({ Bio: '', Dilution: '', MT: '' });
+
   const handleCategoryChange = (rowId, category) => {
     setPreferredCategory(category);
     setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
@@ -227,46 +215,79 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
         };
       }
       return row;
-    }), category));
+    }), category, categoryPackSizes));
   };
 
   const handleItemChange = (rowId, itemName) => {
+    let newRememberedPack = null;
+    let targetCat = null;
+
     setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
       if (row.id === rowId) {
         let updatedRow = { ...row, item: itemName };
-        if (row.category === 'Bio') {
+        const cat = row.category;
+        targetCat = cat;
+        const rememberedPack = (cat === 'Bio' || cat === 'Dilution' || cat === 'MT') ? (categoryPackSizes[cat] || '') : '';
+
+        if (cat === 'Bio') {
           const match = activeBios.find(p => p.name === itemName);
           if (match) {
             const isBioPlus = itemName && (itemName.toUpperCase().startsWith('BIO PLUS') || itemName.toUpperCase().startsWith('BIOPLUS') || itemName.toUpperCase().startsWith('BIO-PLUS'));
             updatedRow.bio = isBioPlus ? '' : mapDilutionPotency(match.power);
             const sizeFromName = extractPackSizeFromName(match.name);
-            updatedRow.packing = mapBioPackSize(sizeFromName || match.packSize);
+            const itemDefaultPack = mapBioPackSize(sizeFromName || match.packSize);
+            updatedRow.packing = rememberedPack || itemDefaultPack;
+            if (updatedRow.packing) {
+              newRememberedPack = updatedRow.packing;
+            }
+          } else if (rememberedPack) {
+            updatedRow.packing = rememberedPack;
           }
-        } else if (row.category === 'Dilution') {
+        } else if (cat === 'Dilution') {
           const match = activeDilutions.find(p => p.name === itemName);
           if (match) {
             updatedRow.dilution = mapDilutionPotency(match.potency);
             const sizeFromName = extractPackSizeFromName(match.name);
-            updatedRow.packing = mapDilutionPackSize(sizeFromName || match.packSize);
+            const itemDefaultPack = mapDilutionPackSize(sizeFromName || match.packSize);
+            updatedRow.packing = rememberedPack || itemDefaultPack;
+            if (updatedRow.packing) {
+              newRememberedPack = updatedRow.packing;
+            }
+          } else if (rememberedPack) {
+            updatedRow.packing = rememberedPack;
           }
-        } else if (row.category === 'MT') {
+        } else if (cat === 'MT') {
           const match = activeTinctures.find(p => p.name === itemName);
           if (match) {
             updatedRow.mt = 'Q';
             const sizeFromName = extractPackSizeFromName(match.name);
-            updatedRow.packing = mapMtPackSize(sizeFromName || match.packSize);
+            const itemDefaultPack = mapMtPackSize(sizeFromName || match.packSize);
+            updatedRow.packing = rememberedPack || itemDefaultPack;
+            if (updatedRow.packing) {
+              newRememberedPack = updatedRow.packing;
+            }
+          } else if (rememberedPack) {
+            updatedRow.packing = rememberedPack;
           }
-        } else if (row.category === 'Patent') {
+        } else if (cat === 'Patent') {
           const match = activePatents.find(p => p.name === itemName);
           if (match) {
             const sizeFromName = extractPackSizeFromName(match.name);
-            updatedRow.packing = mapPatentPackSize(sizeFromName || match.packSize);
+            const sizeFromMaster = match.packSize || match.packing || match.size || '';
+            updatedRow.packing = mapPatentPackSize(sizeFromName || sizeFromMaster);
+          } else {
+            const sizeFromName = extractPackSizeFromName(itemName);
+            updatedRow.packing = mapPatentPackSize(sizeFromName);
           }
         }
         return updatedRow;
       }
       return row;
-    }), preferredCategory));
+    }), preferredCategory, newRememberedPack && (targetCat === 'Bio' || targetCat === 'Dilution' || targetCat === 'MT') ? { ...categoryPackSizes, [targetCat]: newRememberedPack } : categoryPackSizes));
+
+    if (newRememberedPack && (targetCat === 'Bio' || targetCat === 'Dilution' || targetCat === 'MT')) {
+      setCategoryPackSizes(prev => ({ ...prev, [targetCat]: newRememberedPack }));
+    }
   };
 
   const validateOrder = () => {
@@ -340,18 +361,29 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
   };
 
   const handleUpdateRowField = (id, field, value) => {
+    let updatedPackSizes = categoryPackSizes;
+    if (field === 'packing') {
+      const targetRow = orderRows.find(r => r.id === id);
+      const cat = targetRow?.category;
+      if (cat === 'Bio' || cat === 'Dilution' || cat === 'MT') {
+        if (value) {
+          updatedPackSizes = { ...categoryPackSizes, [cat]: value };
+          setCategoryPackSizes(updatedPackSizes);
+        }
+      }
+    }
     setOrderRows(ensureTrailingEmptyRow(orderRows.map(row => {
       if (row.id === id) {
         return { ...row, [field]: value };
       }
       return row;
-    }), preferredCategory));
+    }), preferredCategory, updatedPackSizes));
   };
 
   // Auto-open a new empty row whenever the last row gets user-entered content.
   // Carried-over category alone doesn't count as filled, so filling several
   // inputs on one row opens only ONE extra row below it.
-  const ensureTrailingEmptyRow = (rows, defaultCategory = '') => {
+  const ensureTrailingEmptyRow = (rows, defaultCategory = '', packSizes = categoryPackSizes) => {
     const last = rows[rows.length - 1];
     const isMtUserFilled = last && last.mt && last.mt !== 'Q';
     const lastFilled = last && (
@@ -360,7 +392,6 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
       last.bio ||
       last.dilution ||
       isMtUserFilled ||
-      last.packing ||
       (parseInt(last.quantity) || 0) > 0 ||
       last.remarks
     );
@@ -1297,6 +1328,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
           Cancel
         </Button>
 
+        {/* 
         <Button
           variant="outlined"
           onClick={() => submitOrderToBackend(
@@ -1322,6 +1354,7 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
         >
           Save as Draft
         </Button>
+        */}
 
         <Button
           variant="contained"
@@ -1394,23 +1427,65 @@ const PlaceOrder = ({ partyDetails, setActiveTab, backTab = 'party_list', mrName
             Auto Crop detects the document area. Use the controls below to adjust it manually.
           </Typography>
           {cropImage && (
-            <Box onPointerMove={moveCropArea} onPointerUp={stopCropDrag} onPointerCancel={stopCropDrag} sx={{ position: 'relative', bgcolor: '#0f172a', borderRadius: 2, overflow: 'hidden', lineHeight: 0, touchAction: 'none' }}>
-              <img src={cropImage.source} alt="Crop preview" style={{ width: '100%', maxHeight: '48vh', objectFit: 'contain', opacity: 0.52, display: 'block' }} />
-              <Box onPointerDown={startCropDrag} sx={{ position: 'absolute', left: `${cropArea.left}%`, top: `${cropArea.top}%`, width: `${cropArea.right - cropArea.left}%`, height: `${cropArea.bottom - cropArea.top}%`, border: '2px solid #fff', boxShadow: '0 0 0 2000px rgba(0,0,0,0.25)', cursor: 'grab', touchAction: 'none', '&:active': { cursor: 'grabbing' } }} />
+            <Box
+              onPointerMove={moveCropArea}
+              onPointerUp={stopCropDrag}
+              onPointerCancel={stopCropDrag}
+              sx={{
+                position: 'relative',
+                width: '100%',
+                bgcolor: '#0f172a',
+                borderRadius: 2,
+                overflow: 'hidden',
+                lineHeight: 0,
+                touchAction: 'none'
+              }}
+            >
+              <img
+                src={cropImage.source}
+                alt="Crop preview"
+                style={{
+                  width: '100%',
+                  maxHeight: '42vh',
+                  objectFit: 'contain',
+                  opacity: 0.55,
+                  display: 'block'
+                }}
+              />
+              <Box
+                onPointerDown={startCropDrag}
+                sx={{
+                  position: 'absolute',
+                  left: `${cropArea.left}%`,
+                  top: `${cropArea.top}%`,
+                  width: `${cropArea.right - cropArea.left}%`,
+                  height: `${cropArea.bottom - cropArea.top}%`,
+                  border: '2px solid #ffffff',
+                  boxShadow: '0 0 0 2000px rgba(0,0,0,0.25)',
+                  cursor: 'grab',
+                  touchAction: 'none',
+                  '&:active': { cursor: 'grabbing' }
+                }}
+              />
             </Box>
           )}
-          <Button onClick={autoCropImage} variant="outlined" fullWidth sx={{ mt: 2, color: '#d32f2f', borderColor: '#fca5a5', fontWeight: 700 }}>Auto Crop Document</Button>
-          <Grid container spacing={1.5} sx={{ mt: 1 }}>
+          <Button onClick={autoCropImage} variant="outlined" fullWidth sx={{ mt: 1.5, color: '#d32f2f', borderColor: '#fca5a5', fontWeight: 700, py: 0.5, fontSize: '0.8rem' }}>Auto Crop Document</Button>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1.5, width: '100%' }}>
             {[
-              ['Left', 'left', 0, cropArea.right - 1], ['Top', 'top', 0, cropArea.bottom - 1],
-              ['Right', 'right', cropArea.left + 1, 100], ['Bottom', 'bottom', cropArea.top + 1, 100]
+              ['Left', 'left', 0, cropArea.right - 1],
+              ['Top', 'top', 0, cropArea.bottom - 1],
+              ['Right', 'right', cropArea.left + 1, 100],
+              ['Bottom', 'bottom', cropArea.top + 1, 100]
             ].map(([label, field, min, max]) => (
-              <Grid item xs={6} key={field}>
-                <Typography variant="caption" sx={{ fontWeight: 700 }}>{label}</Typography>
-                <Slider size="small" value={cropArea[field]} min={min} max={max} onChange={(_, value) => setCropArea(prev => ({ ...prev, [field]: value }))} />
-              </Grid>
+              <Box key={field} sx={{ width: '100%' }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#1e293b', fontSize: '0.8rem' }}>{label}</Typography>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748b', fontSize: '0.8rem' }}>{cropArea[field]}%</Typography>
+                </Box>
+                <Slider size="small" value={cropArea[field]} min={min} max={max} onChange={(_, value) => setCropArea(prev => ({ ...prev, [field]: value }))} sx={{ color: '#d32f2f', width: '100%', py: 0.2 }} />
+              </Box>
             ))}
-          </Grid>
+          </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5 }}>
           <Button onClick={() => openNextCrop(cropQueue)} sx={{ color: '#64748b' }}>Skip</Button>

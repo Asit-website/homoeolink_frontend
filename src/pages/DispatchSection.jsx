@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
 import {
   Box,
@@ -43,6 +43,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import DescriptionIcon from '@mui/icons-material/Description';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import SaveIcon from '@mui/icons-material/Save';
 
 // ── Section header — dark navy bar (matches SS1 design) ─────────────────────
 const SectionHeader = ({ number, icon, title }) => (
@@ -107,7 +108,7 @@ const inputSx = {
 };
 
 const DOC_TYPES = [
-  { key: 'GST',         label: 'GST',          color: '#1565c0', bg: '#e3f2fd', border: '#90caf9' },
+  { key: 'GIST',        label: 'GIST',         color: '#1565c0', bg: '#e3f2fd', border: '#90caf9' },
   { key: 'PackingSlip', label: 'Packing Slip',  color: '#00695c', bg: '#e0f2f1', border: '#80cbc4' },
   { key: 'Invoice',     label: 'Invoice',       color: '#e65100', bg: '#fff3e0', border: '#ffcc80' },
   { key: 'Challan',     label: 'Challan',       color: '#2e7d32', bg: '#e8f5e9', border: '#a5d6a7' },
@@ -115,15 +116,138 @@ const DOC_TYPES = [
 ];
 
 export default function DispatchSection({ order, parties = [], mrs = [], userName, userId, onBack }) {
+  // Helper to parse documents from order prop
+  const parseInitialDocs = (ord) => {
+    if (!ord || !ord.documents) return [];
+    let docsArr = [];
+    if (Array.isArray(ord.documents)) {
+      docsArr = ord.documents;
+    } else if (typeof ord.documents === 'string') {
+      try {
+        let parsed = JSON.parse(ord.documents);
+        if (typeof parsed === 'string') {
+          try { parsed = JSON.parse(parsed); } catch {}
+        }
+        docsArr = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+      } catch {
+        docsArr = [ord.documents];
+      }
+    }
+
+    return docsArr.map((d, index) => {
+      if (!d) return null;
+
+      if (typeof d === 'string') {
+        const url = d;
+        let inferredName = `Document_${index + 1}.pdf`;
+        let inferredType = 'Other Docs';
+        const lowerUrl = url.toLowerCase();
+
+        if (lowerUrl.includes('invoice')) inferredType = 'Invoice';
+        else if (lowerUrl.includes('packing')) inferredType = 'Packing Slip';
+        else if (lowerUrl.includes('challan')) inferredType = 'Challan';
+        else if (lowerUrl.includes('gist') || lowerUrl.includes('gst')) inferredType = 'GIST';
+
+        if (lowerUrl.includes('.png')) inferredName = `Document_${index + 1}.png`;
+        else if (lowerUrl.includes('.jpg') || lowerUrl.includes('.jpeg')) inferredName = `Document_${index + 1}.jpg`;
+
+        return {
+          id: `doc_${index}_${Date.now()}`,
+          type: inferredType,
+          name: inferredName,
+          size: 'Attached',
+          uploadedOn: ord.date || new Date().toLocaleDateString('en-GB'),
+          dataUrl: url,
+        };
+      }
+
+      if (typeof d === 'object' && d !== null) {
+        const url = d.dataUrl || d.url || d.file || '';
+        const name = d.name || d.fileName || `Document_${index + 1}`;
+        const type = d.type || d.docType || 'Document';
+        const size = d.size || 'Attached';
+        const uploadedOn = d.uploadedOn || d.date || ord.date || new Date().toLocaleDateString('en-GB');
+
+        return {
+          id: d.id || `doc_${index}_${Date.now()}`,
+          type: type,
+          name: name,
+          size: size,
+          uploadedOn: uploadedOn,
+          dataUrl: url,
+        };
+      }
+
+      return null;
+    }).filter(Boolean);
+  };
+
+  const getDraftData = (ord) => {
+    if (!ord || !ord.draftData) return null;
+    let d = ord.draftData;
+    if (typeof d === 'object' && d !== null) return d;
+    try { return JSON.parse(d); } catch { return null; }
+  };
+
+  const initialDraft = getDraftData(order);
+
   // ── Invoice ─────────────────────────────────────────────────────────────
-  const [invoiceNo,    setInvoiceNo]    = useState('');
-  const [invoiceDate,  setInvoiceDate]  = useState(new Date().toISOString().slice(0, 10));
-  const [invoiceAmt,   setInvoiceAmt]   = useState('');
-  const [gstAmt,       setGstAmt]       = useState('');
-  const totalAmt = (parseFloat(invoiceAmt) || 0) + (parseFloat(gstAmt) || 0);
+  const [invoiceNo,    setInvoiceNo]    = useState(initialDraft?.invoiceNo || '');
+  const [invoiceDate,  setInvoiceDate]  = useState(initialDraft?.invoiceDate || new Date().toISOString().slice(0, 10));
+  const [invoiceAmt,   setInvoiceAmt]   = useState(initialDraft?.invoiceAmount ? String(initialDraft.invoiceAmount) : '');
+  const [gstAmt,       setGstAmt]       = useState(initialDraft?.gstAmount ? String(initialDraft.gstAmount) : '');
+  const totalAmt = parseFloat(invoiceAmt) || 0;
 
   // ── Documents ─────────────────────────────────────────────────────────────
-  const [documents, setDocuments] = useState([]);
+  const [documents, setDocuments] = useState(() => initialDraft ? parseInitialDocs({ documents: initialDraft.documents }) : []);
+
+  useEffect(() => {
+    if (order) {
+      const draft = getDraftData(order);
+      if (draft) {
+        setInvoiceNo(draft.invoiceNo || '');
+        setInvoiceDate(draft.invoiceDate || new Date().toISOString().slice(0, 10));
+        setInvoiceAmt(draft.invoiceAmount ? String(draft.invoiceAmount) : '');
+        setGstAmt(draft.gstAmount ? String(draft.gstAmount) : '');
+        setDocuments(parseInitialDocs({ documents: draft.documents }));
+        setMergedPdfUrl(draft.mergedPdfUrl || '');
+
+        const send = draft.sendThroughDetails || {};
+        if (send.partyMobile1 !== undefined) setPartyMob1(cleanVal(send.partyMobile1));
+        if (send.partyMobile2 !== undefined) setPartyMob2(cleanVal(send.partyMobile2));
+        if (send.partyEmail1 !== undefined) setPartyEml1(cleanVal(send.partyEmail1));
+        if (send.partyEmail2 !== undefined) setPartyEml2(cleanVal(send.partyEmail2));
+        if (send.asmMobile1 !== undefined) setAsmMob1(cleanVal(send.asmMobile1));
+        if (send.asmMobile2 !== undefined) setAsmMob2(cleanVal(send.asmMobile2));
+        if (send.asmEmail !== undefined) setAsmEmail(cleanVal(send.asmEmail));
+
+        setCheckPartyMob1(Boolean(send.checkPartyMob1));
+        setCheckPartyMob2(Boolean(send.checkPartyMob2));
+        setCheckPartyEml1(Boolean(send.checkPartyEml1));
+        setCheckPartyEml2(Boolean(send.checkPartyEml2));
+        setCheckAsmMob1(Boolean(send.checkAsmMob1));
+        setCheckAsmMob2(Boolean(send.checkAsmMob2));
+        setCheckAsmEml(Boolean(send.checkAsmEml));
+        setSelectAll(Boolean(send.selectAll));
+      } else {
+        setInvoiceNo('');
+        setInvoiceDate(new Date().toISOString().slice(0, 10));
+        setInvoiceAmt('');
+        setGstAmt('');
+        setDocuments([]);
+        setMergedPdfUrl('');
+
+        setCheckPartyMob1(false);
+        setCheckPartyMob2(false);
+        setCheckPartyEml1(false);
+        setCheckPartyEml2(false);
+        setCheckAsmMob1(false);
+        setCheckAsmMob2(false);
+        setCheckAsmEml(false);
+        setSelectAll(false);
+      }
+    }
+  }, [order?.id, order?.dbId, order?.draftData]);
 
   // ── Confirm Modal States ──────────────────────────────────────────────────
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -136,10 +260,15 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
   // Memoized blob URL for previewing active single document from upload list
   const singlePdfBlobUrl = useMemo(() => {
     if (!previewDoc || !previewDoc.dataUrl) return null;
-    const isPdf = previewDoc.name.toLowerCase().endsWith('.pdf') || previewDoc.dataUrl.startsWith('data:application/pdf') || previewDoc.dataUrl.startsWith('data:octet-stream');
+    const data = previewDoc.dataUrl;
+    if (data.startsWith('http://') || data.startsWith('https://') || data.startsWith('/')) {
+      return data;
+    }
+    const isPdf = previewDoc.name.toLowerCase().endsWith('.pdf') || data.startsWith('data:application/pdf') || data.startsWith('data:octet-stream');
     if (!isPdf) return null;
     try {
-      const [header, base64Data] = previewDoc.dataUrl.split(',');
+      const [header, base64Data] = data.split(',');
+      if (!base64Data) return null;
       const mimeMatch = header.match(/:(.*?);/);
       const mime = mimeMatch ? mimeMatch[1] : 'application/pdf';
       const byteChars = atob(base64Data);
@@ -158,10 +287,15 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
     if (!documents || documents.length === 0) return null;
     const activeDoc = documents[activeDocIndex] || documents[0];
     if (!activeDoc || !activeDoc.dataUrl) return null;
-    const isPdf = activeDoc.name.toLowerCase().endsWith('.pdf') || activeDoc.dataUrl.startsWith('data:application/pdf') || activeDoc.dataUrl.startsWith('data:octet-stream');
+    const data = activeDoc.dataUrl;
+    if (data.startsWith('http://') || data.startsWith('https://') || data.startsWith('/')) {
+      return data;
+    }
+    const isPdf = activeDoc.name.toLowerCase().endsWith('.pdf') || data.startsWith('data:application/pdf') || data.startsWith('data:octet-stream');
     if (!isPdf) return null;
     try {
-      const [header, base64Data] = activeDoc.dataUrl.split(',');
+      const [header, base64Data] = data.split(',');
+      if (!base64Data) return null;
       const mimeMatch = header.match(/:(.*?);/);
       const mime = mimeMatch ? mimeMatch[1] : 'application/pdf';
       const byteChars = atob(base64Data);
@@ -229,7 +363,7 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
   const mrObj = mrs.find(m => m.code === order?.mrCode || m.name === order?.mrName);
 
   const savedSend = (() => {
-    const s = order?.sendThroughDetails;
+    const s = initialDraft?.sendThroughDetails;
     if (!s) return {};
     if (typeof s === 'object') return s;
     try { return JSON.parse(s); } catch { return {}; }
@@ -304,6 +438,84 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
     const no = order.orderNo || order.id;
     if (!no) return '';
     return no.toString().includes('/') ? no.toString().split('/')[0] : no.toString();
+  };
+
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    try {
+      const id = order?.dbId || order?.id;
+      const res = await fetch(`${API_BASE_URL}/api/orders/${id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isDraftSave: true,
+          invoiceNo,
+          invoiceDate,
+          invoiceAmount: parseFloat(invoiceAmt) || 0,
+          gstAmount:     parseFloat(gstAmt)     || 0,
+          totalInvoiceAmount: totalAmt,
+          sendThroughDetails: { 
+            partyMobile1: partyMob1, 
+            partyMobile2: partyMob2, 
+            partyEmail1: partyEml1, 
+            partyEmail2: partyEml2, 
+            asmMobile1: asmMob1, 
+            asmMobile2: asmMob2, 
+            asmEmail,
+            checkPartyMob1,
+            checkPartyMob2,
+            checkPartyEml1,
+            checkPartyEml2,
+            checkAsmMob1,
+            checkAsmMob2,
+            checkAsmEml,
+            finalDispatched: alreadyFinallyDispatched
+          },
+          documents,
+          mergedPdfUrl,
+          dispatchedBy: userName || userId || ''
+        }),
+      });
+      if (res.ok) {
+        if (order) {
+          order.draftData = {
+            invoiceNo,
+            invoiceDate,
+            invoiceAmount: parseFloat(invoiceAmt) || 0,
+            gstAmount: parseFloat(gstAmt) || 0,
+            totalInvoiceAmount: totalAmt,
+            documents,
+            mergedPdfUrl,
+            sendThroughDetails: { 
+              partyMobile1: partyMob1, 
+              partyMobile2: partyMob2, 
+              partyEmail1: partyEml1, 
+              partyEmail2: partyEml2, 
+              asmMobile1: asmMob1, 
+              asmMobile2: asmMob2, 
+              asmEmail,
+              checkPartyMob1,
+              checkPartyMob2,
+              checkPartyEml1,
+              checkPartyEml2,
+              checkAsmMob1,
+              checkAsmMob2,
+              checkAsmEml,
+              finalDispatched: alreadyFinallyDispatched
+            }
+          };
+        }
+        alert('Draft saved successfully! Attached files and details have been saved.');
+        if (onBack) onBack();
+      } else {
+        const err = await res.json();
+        alert(`Failed to save draft: ${err.message || err.error || 'Unknown error'}`);
+      }
+    } catch (e) {
+      alert(`Error saving draft: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSave = (status, label) => {
@@ -929,6 +1141,19 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
         <Button
           variant="contained"
           disabled={saving || alreadyFinallyDispatched}
+          onClick={handleSaveDraft}
+          startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <SaveIcon sx={{ fontSize: 18 }} />}
+          sx={{
+            bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' },
+            fontWeight: 700, textTransform: 'none', borderRadius: 2.5, px: 3,
+            '&.Mui-disabled': { bgcolor: '#f1f5f9', color: '#94a3b8' },
+          }}
+        >
+          Save as Draft
+        </Button>
+        <Button
+          variant="contained"
+          disabled={saving || alreadyFinallyDispatched}
           onClick={() => handleSave('Dispatched from Company', 'Part Dispatch')}
           startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <LocalShippingIcon sx={{ fontSize: 18 }} />}
           sx={{
@@ -1229,11 +1454,12 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
           {previewDoc ? (
             <Box sx={{ height: '600px', border: '1px solid #e2e8f0', borderRadius: 2.5, overflow: 'hidden', bgcolor: '#f8fafc', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
               {(() => {
-                const isPdf = previewDoc.name.toLowerCase().endsWith('.pdf') || previewDoc.dataUrl.startsWith('data:application/pdf') || previewDoc.dataUrl.startsWith('data:octet-stream');
+                const docUrl = previewDoc.dataUrl || previewDoc.url || '';
+                const isPdf = (previewDoc.name && previewDoc.name.toLowerCase().endsWith('.pdf')) || docUrl.startsWith('data:application/pdf') || docUrl.startsWith('data:octet-stream');
                 if (isPdf) {
                   return (
                     <iframe
-                      src={singlePdfBlobUrl || previewDoc.dataUrl}
+                      src={singlePdfBlobUrl || docUrl}
                       title="Single Document PDF Preview"
                       style={{ width: '100%', height: '100%', border: 'none' }}
                     />
@@ -1241,7 +1467,7 @@ export default function DispatchSection({ order, parties = [], mrs = [], userNam
                 } else {
                   return (
                     <img
-                      src={previewDoc.dataUrl}
+                      src={singlePdfBlobUrl || docUrl}
                       alt="Single Document Image Preview"
                       style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                     />
